@@ -21,6 +21,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.FloatBuffer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -122,22 +124,31 @@ object OnDeviceAiEngine {
         return outFile
     }
 
+    @Synchronized
+    internal fun ensureYuNet(context: Context) {
+        if (yunetSession != null) return
+        val env = OrtEnvironment.getEnvironment()
+        ortEnv = env
+        OrtSession.SessionOptions().use { opts ->
+            opts.setIntraOpNumThreads(4)
+            yunetSession = env.createSession(ensureAssetFile(context, YUNET_ASSET).absolutePath, opts)
+        }
+    }
+
     private suspend fun ensureSessions(context: Context) {
         if (yunetSession != null && retinafaceSession != null && ageSession != null && maeSession != null) return
         initMutex.withLock {
             if (yunetSession != null && retinafaceSession != null && ageSession != null && maeSession != null) return
-            val env = OrtEnvironment.getEnvironment()
-            ortEnv = env
+            ensureYuNet(context)
+            val env = ortEnv!!
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(4)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             }
-            val yunetFile = ensureAssetFile(context, YUNET_ASSET)
             val retinafaceFile = ensureAssetFile(context, RETINAFACE_ASSET)
             val ageFile = ensureAssetFile(context, AGE_ASSET)
             val maeFile = ensureAssetFile(context, MAE_ASSET)
 
-            yunetSession = env.createSession(yunetFile.absolutePath, opts)
             retinafaceSession = env.createSession(retinafaceFile.absolutePath, opts)
             ageSession = env.createSession(ageFile.absolutePath, opts)
             maeSession = env.createSession(maeFile.absolutePath, opts)
@@ -193,17 +204,31 @@ object OnDeviceAiEngine {
         return interArea / unionArea
     }
 
-    private fun detectFacesYuNet(bmp: Bitmap): List<RawFaceDet> {
+    // One workspace per camera session to avoid allocating a 5 MB input on every frame.
+    internal class YuNetInput {
+        val scaled = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(640 * 640)
+        val bgr: FloatBuffer = ByteBuffer.allocateDirect(640 * 640 * 3 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+    }
+
+    internal fun liveFaceBox(bmp: Bitmap, input: YuNetInput): IntArray? {
+        val face = detectFacesYuNet(bmp, input).firstOrNull() ?: return null
+        return intArrayOf(face.x1.roundToInt(), face.y1.roundToInt(), face.w.roundToInt(), face.h.roundToInt())
+    }
+
+    private fun detectFacesYuNet(bmp: Bitmap, input: YuNetInput = YuNetInput()): List<RawFaceDet> {
         val env = ortEnv!!
         val session = yunetSession!!
 
         val inputSize = 640
-        val resized = Bitmap.createScaledBitmap(bmp, inputSize, inputSize, true)
-        val pixels = IntArray(inputSize * inputSize)
-        resized.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
+        Canvas(input.scaled).drawBitmap(bmp, null, android.graphics.Rect(0, 0, inputSize, inputSize),
+            Paint(Paint.FILTER_BITMAP_FLAG))
+        val pixels = input.pixels
+        input.scaled.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
 
         val planeSize = inputSize * inputSize
-        val floatBuf = FloatBuffer.allocate(3 * planeSize)
+        val floatBuf = input.bgr
         // YuNet expects BGR [0..255]
         for (i in 0 until planeSize) {
             val px = pixels[i]
@@ -227,38 +252,34 @@ object OnDeviceAiEngine {
                 for (sIdx in strides.indices) {
                     val s = strides[sIdx]
                     val gw = inputSize / s
-                    @Suppress("UNCHECKED_CAST")
-                    val clsArr = (results[sIdx].value as Array<Array<FloatArray>>)[0]
-                    @Suppress("UNCHECKED_CAST")
-                    val objArr = (results[sIdx + 3].value as Array<Array<FloatArray>>)[0]
-                    @Suppress("UNCHECKED_CAST")
-                    val bboxArr = (results[sIdx + 6].value as Array<Array<FloatArray>>)[0]
-                    @Suppress("UNCHECKED_CAST")
-                    val kpsArr = (results[sIdx + 9].value as Array<Array<FloatArray>>)[0]
+                    val clsArr = (results[sIdx] as OnnxTensor).floatBuffer
+                    val objArr = (results[sIdx + 3] as OnnxTensor).floatBuffer
+                    val bboxArr = (results[sIdx + 6] as OnnxTensor).floatBuffer
+                    val kpsArr = (results[sIdx + 9] as OnnxTensor).floatBuffer
 
-                    for (idx in clsArr.indices) {
-                        val cVal = clsArr[idx][0].coerceIn(0f, 1f)
-                        val oVal = objArr[idx][0].coerceIn(0f, 1f)
+                    for (idx in 0 until clsArr.limit()) {
+                        val cVal = clsArr[idx].coerceIn(0f, 1f)
+                        val oVal = objArr[idx].coerceIn(0f, 1f)
                         val score = sqrt(cVal * oVal)
                         if (score < 0.6f) continue
 
                         val r = idx / gw
                         val c = idx % gw
-                        val bb = bboxArr[idx]
-                        val kp = kpsArr[idx]
+                        val bb = idx * 4
+                        val kp = idx * 10
 
-                        val cx = (c + bb[0]) * s
-                        val cy = (r + bb[1]) * s
-                        val w = exp(bb[2]) * s
-                        val h = exp(bb[3]) * s
+                        val cx = (c + bboxArr[bb]) * s
+                        val cy = (r + bboxArr[bb+1]) * s
+                        val w = exp(bboxArr[bb+2]) * s
+                        val h = exp(bboxArr[bb+3]) * s
                         val x1 = (cx - w / 2f) * scaleX
                         val y1 = (cy - h / 2f) * scaleY
                         val bw = w * scaleX
                         val bh = h * scaleY
 
                         fun pt(k: Int): Pair<Float, Float> {
-                            val px = (c + kp[2 * k]) * s * scaleX
-                            val py = (r + kp[2 * k + 1]) * s * scaleY
+                            val px = (c + kpsArr[kp + 2 * k]) * s * scaleX
+                            val py = (r + kpsArr[kp + 2 * k + 1]) * s * scaleY
                             return Pair(px, py)
                         }
 

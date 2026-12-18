@@ -1,5 +1,7 @@
 package com.fahrface.mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -172,6 +174,12 @@ fun FAHRFaceMobileApp() {
             }
         }
     }
+
+    // Declaring CAMERA for live mode also requires a grant before ACTION_IMAGE_CAPTURE.
+    val takeSelfie = rememberCameraAction(
+        granted = { cameraLauncher.launch(null) },
+        denied = { errorMessage = "Camera permission is needed for selfies. You can still use the gallery." }
+    )
 
     Scaffold(
         containerColor = BgObsidian,
@@ -358,7 +366,7 @@ fun FAHRFaceMobileApp() {
                         selectedDetector = det
                         lastAnalyzedBytes?.let { triggerAnalysis(it, det) }
                     },
-                    onTakeSelfie = { cameraLauncher.launch(null) },
+                    onTakeSelfie = takeSelfie,
                     onPickGallery = { galleryLauncher.launch("image/*") }
                 )
 
@@ -390,6 +398,21 @@ fun FAHRFaceMobileApp() {
 }
 
 @Composable
+private fun rememberCameraAction(granted: () -> Unit, denied: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) granted() else denied()
+    }
+    return {
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            granted()
+        } else {
+            request.launch(Manifest.permission.CAMERA)
+        }
+    }
+}
+
+@Composable
 private fun FaceMeshTab(
     result: AnalyzeResult?, index: Int, mesh: GnmMesh?,
     onMesh: (GnmMesh) -> Unit, onFace: (Int) -> Unit, onScan: () -> Unit
@@ -400,10 +423,32 @@ private fun FaceMeshTab(
     var opacity by remember { mutableFloatStateOf(0.9f) }
     var failure by remember(face) { mutableStateOf<String?>(null) }
     var attempt by remember(face) { mutableIntStateOf(0) }
+    var live by remember { mutableStateOf(false) }
+    var denied by remember { mutableStateOf(false) }
+    val startCamera = rememberCameraAction(
+        granted = { denied = false; live = true },
+        denied = { denied = true }
+    )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Face Mesh", fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Text("GNM  ·  Edge XXS", color = SkyAccent, fontSize = 13.sp)
+    }
+    Button(
+        onClick = { if (live) live = false else startCamera() },
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (live) Color(0xFFBE123C) else Color(0xFF0F766E),
+            contentColor = Color.White
+        )
+    ) { Text(if (live) "Stop live tracking" else "Start live tracking") }
+    if (denied) {
+        Text("Allow Camera in app settings for live tracking. Photo analysis is still available.", color = AmberWarn)
+    }
+    if (live) {
+        LiveMeshCamera(opacity, onStop = { live = false })
+        MeshOpacity(opacity) { opacity = it }
+        return
     }
     if (image == null || face == null) {
         Text("Scan a portrait or tap Sample to map 729 facial landmarks offline.", color = TextSecondary)
@@ -459,11 +504,16 @@ private fun FaceMeshTab(
         Text("729 landmarks", color = SkyAccent, fontWeight = FontWeight.SemiBold)
         Text("${mesh.elapsedMs} ms  ·  Offline", color = EmeraldGood, fontSize = 13.sp)
     }
+    MeshOpacity(opacity) { opacity = it }
+}
+
+@Composable
+private fun MeshOpacity(opacity: Float, onChange: (Float) -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = SurfaceSlate)) {
         Column(Modifier.padding(16.dp)) {
             Text("Point opacity   ${(opacity * 100).roundToInt()}%")
-            Slider(value = opacity, onValueChange = { opacity = it })
-            Text("Slide to zero to compare with the original crop.", fontSize = 12.sp, color = TextSecondary)
+            Slider(value = opacity, onValueChange = onChange)
+            Text("Slide to zero to hide the landmarks.", fontSize = 12.sp, color = TextSecondary)
         }
     }
 }

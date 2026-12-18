@@ -216,7 +216,13 @@ The [`./mobile`](mobile/) directory contains a native **Kotlin + Jetpack Compose
 
 The native app uses ONNX Runtime for the existing detectors, age, attention and MAE models. Google LiteRT runs the bundled [GNM GLR v4 Edge XXS model](https://huggingface.co/google/glr-v4) on CPU. The APK requests no Internet permission. All model files are packaged at build time.
 
-Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. No 3D head model is required. The interpreter is released after each prediction and the current result is reused across tabs.
+Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. No 3D head model is required. In photo mode the interpreter is released after prediction and the current result is reused across tabs.
+
+### Live front camera
+
+Open **Face Mesh → Start live tracking** and grant camera access. The mirrored preview follows one face at a time. When multiple people are visible, the largest detected face drives the overlay. Adjust **Point opacity** to compare the preview with and without landmarks. The rate shown is the number of frames analyzed per second.
+
+CameraX drops stale frames while the background analyzer runs YuNet and Edge XXS. Live mode reuses the interpreter and input buffers, smooths small movements and clears the overlay on face loss. It does not record video, request audio, upload frames or run age estimation on the stream. **Stop live tracking**, changing tabs and leaving the app release the camera. The last photo remains available. Camera permission is also needed for **Take Selfie**. Sample and gallery analysis work without it.
 
 ### 1. Export & Quantize the PyTorch Models to ONNX (`export_onnx.py`)
 ```powershell

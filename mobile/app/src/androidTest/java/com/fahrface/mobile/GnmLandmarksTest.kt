@@ -9,6 +9,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GnmLandmarksTest {
+    @Test fun liveTrackingFollowsMirroredMotionAndReacquires() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = context.assets.open("sample_face.jpg").use { BitmapFactory.decodeStream(it) }
+        val frame = android.graphics.Bitmap.createBitmap(480, 480, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(frame)
+        fun draw(x: Int) {
+            canvas.drawColor(android.graphics.Color.BLACK)
+            canvas.drawBitmap(image, null, android.graphics.Rect(x, 40, x + 400, 440), null)
+        }
+        LiveMeshTracker(context).use { tracker ->
+            draw(0)
+            val first = checkNotNull(tracker.analyze(frame))
+            draw(80)
+            val next = checkNotNull(tracker.analyze(frame))
+            assertEquals(1458, next.size)
+            assertTrue(next.all { it.isFinite() })
+            assertEquals(80f / 480, first[0] - next[0], 0.035f)
+            assertEquals(first[1], next[1], 0.035f)
+            canvas.drawColor(android.graphics.Color.BLACK)
+            assertNull(tracker.analyze(frame))
+            draw(0)
+            val again = checkNotNull(tracker.analyze(frame))
+            assertArrayEquals(first, again, 0.002f)
+        }
+    }
+
     @Test fun bundledPortraitMatchesDesktop() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals(PackageManager.PERMISSION_DENIED,

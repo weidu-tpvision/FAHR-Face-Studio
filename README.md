@@ -91,6 +91,25 @@ If a download fails, check server logs and retry. To hide the panel and disable
 both endpoints, set `$env:FAHR_DISABLE_GNM='1'` before starting FastAPI.
 Run `python -m unittest test_gnm` in the base environment for offline checks.
 
+### 3D FAHR attention
+
+After **Build 3D Head**, enable **3D FAHR attention** and adjust **Opacity**.
+Compare the colored mesh with the 2D attention panel. Warm colors indicate
+higher relative attention within this portrait. Gray areas have no projection.
+The map uses the original 7×7 ViT attention rollout, interpolated for display.
+It cannot establish which features caused an age estimate.
+
+GNM uses estimated camera intrinsics to project the original mesh into the
+photo. The `image_to_crop` affine transform from `/api/analyze` maps photo
+pixel centers to normalized FAHR crop coordinates. The viewer samples the
+same Turbo heatmap as the 2D panel, excluding out-of-crop and occluded vertices.
+Alignment is approximate, particularly around silhouettes and for large head
+turns. The colors remain attached during expressions and webcam animation.
+FAHR runs only on the analyzed photo. OBJ and GLB exports omit the overlay.
+
+Run `node --test test_gnm_attention.mjs test_gnm_live.mjs` to check visibility,
+projection and expression mapping.
+
 ### Live webcam animation (optional desktop add-on)
 
 After installing the GNM viewer, run `python setup_gnm_live.py` from the

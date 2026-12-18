@@ -465,6 +465,20 @@
       </div>
       <p class="text-xs text-slate-400 mt-3">Local inference on the selected face. First use downloads about 33 MB for landmarks or 1.9 GB plus geometry assets for 3D.</p>
       <p id="gnm-message" role="status" class="text-sm text-cyan-200 mt-2"></p>
+      <div id="gnm-attention" hidden class="mt-4 rounded-xl border border-slate-700 px-4 py-3 bg-slate-900">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <label class="font-semibold"><input id="gnm-heat" type="checkbox" class="mr-2">3D FAHR attention</label>
+          <label class="flex items-center gap-2 text-xs">Opacity
+            <input id="gnm-opacity" type="range" min="0" max="100" value="85" disabled>
+            <output id="gnm-percent" for="gnm-opacity">85%</output>
+          </label>
+          <div class="flex items-center gap-2 text-xs text-slate-300">Low
+            <span class="inline-block w-32 h-2 rounded-full" style="background:linear-gradient(90deg,#30123b,#466be3,#1bcfd4,#61fc6c,#d1e834,#fea02f,#e4450a,#7a0403)"></span>
+            High
+          </div>
+        </div>
+        <p id="gnm-heat-note" class="text-xs text-slate-400 mt-2" role="status"></p>
+      </div>
       <div id="gnm-live" hidden class="mt-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3">
         <div class="flex flex-wrap gap-3 items-center">
           <button id="gnm-start" class="rounded-lg bg-teal-700 hover:bg-teal-600 text-sm px-4 py-2">Start live animation</button>

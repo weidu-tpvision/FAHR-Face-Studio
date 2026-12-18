@@ -69,6 +69,10 @@ def align_and_crop_face(
     right_eye: Tuple[float, float],
     left_eye: Tuple[float, float],
 ) -> Image.Image:
+    return _aligned_face_with_transform(img_rgb, bbox, right_eye, left_eye)[0]
+
+
+def _aligned_face_with_transform(img_rgb, bbox, right_eye, left_eye):
     """
     Replicates RetinaFace.extract_faces(align=True):
     1. Computes the angle between the two eye landmarks so the inter-ocular line is horizontal.
@@ -118,8 +122,11 @@ def align_and_crop_face(
 
     cropped = aligned_rgb[y1:y2, x1:x2]
     if cropped.size == 0:
-        return Image.fromarray(img_rgb)
-    return Image.fromarray(cropped)
+        return Image.fromarray(img_rgb), None
+    # Original pixel centers to normalized crop coordinates (top-left origin).
+    rot_mat[:, 2] += [0.5 - x1, 0.5 - y1]
+    rot_mat /= np.array([[x2 - x1], [y2 - y1]])
+    return Image.fromarray(cropped), rot_mat.tolist()
 
 
 def _detect_and_align_retinaface(
@@ -163,7 +170,7 @@ def _detect_and_align_retinaface(
         mr = tuple(lm.get("mouth_right", lm.get("right_mouth", (x + bw * 0.38, y + bh * 0.75))))
         ml = tuple(lm.get("mouth_left", lm.get("left_mouth", (x + bw * 0.62, y + bh * 0.75))))
 
-        aligned_pil = align_and_crop_face(img_rgb, (x, y, bw, bh), re, le)
+        aligned_pil, transform = _aligned_face_with_transform(img_rgb, (x, y, bw, bh), re, le)
 
         re_pt, le_pt = re, le
         if re_pt[0] > le_pt[0]:
@@ -189,6 +196,7 @@ def _detect_and_align_retinaface(
                     "left_mouth": [round(float(ml[0]), 1), round(float(ml[1]), 1)],
                 },
                 "aligned_pil": aligned_pil,
+                "image_to_crop": transform,
                 "is_fallback": False,
             }
         )
@@ -287,7 +295,7 @@ def detect_and_align_faces(
             left_mouth = (float(face[12] / scale), float(face[13] / scale))
             conf = float(face[14])
 
-            aligned_pil = align_and_crop_face(
+            aligned_pil, transform = _aligned_face_with_transform(
                 img_rgb, (x, y, bw, bh), right_eye, left_eye
             )
 
@@ -321,6 +329,7 @@ def detect_and_align_faces(
                         ],
                     },
                     "aligned_pil": aligned_pil,
+                    "image_to_crop": transform,
                     "is_fallback": False,
                 }
             )

@@ -100,6 +100,10 @@ async def api_analyze(
                 "bbox": f["bbox"],
                 "confidence": f["confidence"],
                 "alignment_angle_deg": f.get("alignment_angle_deg", 0.0),
+                "image_to_crop": f.get("image_to_crop") or [
+                    [1 / pil_img.width, 0, 0.5 / pil_img.width],
+                    [0, 1 / pil_img.height, 0.5 / pil_img.height],
+                ],
                 "interocular_px": f.get("interocular_px"),
                 "detector_backend": f.get("detector_backend", detector_backend),
                 "landmarks": f["landmarks"],

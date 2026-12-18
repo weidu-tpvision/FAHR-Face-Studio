@@ -48,14 +48,22 @@ def predict(mode, image, bbox):
         return {"points": points.tolist()}
 
     from gnm.prediction.predictors.gmr import GMRModel
+    from gnm.prediction.predictors.core.camera import PinholeIntrinsics
 
-    model = GMRModel.from_remote(**HEAD, preset=catalog.GMRModelPreset.VIT_LARGE)
-    params = model.predict_from_rois([image], [model.roi_from_box(box)])
+    model = GMRModel.from_remote(**HEAD, preset=catalog.GMRModelPreset.VIT_LARGE,
+                                 signature="inference_with_camera_to_image")
+    camera = PinholeIntrinsics.from_image_sizes([(image.shape[1], image.shape[0])])
+    roi = model.roi_from_box(box)
+    params = model.predict_from_rois([image], [roi], camera_to_image=camera.crop([roi]))
     head = gnm_numpy.GNM.from_remote(**HEAD)
     pose = dict(identity=params.identity[0], rotations=params.rotations[0],
                 translation=params.translation[0])
     vertices = head(expression=params.expression[0], **pose)
+    regions = [name for name in head.vertex_group_names if name.endswith("_region")]
+    surface = head.vertex_group_indices(*regions, "eye_exteriors", "upper_lip", "lower_lip")
     return {"vertices": np.asarray(vertices).reshape(-1).tolist(),
+            "camera": camera.camera_to_image[0].tolist(),
+            "face_vertices": surface.tolist(),
             "offsets": expression_offsets(head, pose, vertices),
             "triangles": np.asarray(head.triangles).reshape(-1).tolist()}
 

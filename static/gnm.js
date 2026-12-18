@@ -97,6 +97,7 @@
     light.position.set(-2,3,4);
     scene.add(light, new T.HemisphereLight(0xe0f2fe,0x737bbd,1.5));
     const material = new T.MeshStandardMaterial({color:0xb8cee4, side:T.DoubleSide});
+    const baseColor = material.color.clone();
     let mesh;
     let live;
     window.gnmStopLive = () => live?.stop();
@@ -107,6 +108,11 @@
     const render = () => renderer.render(scene,camera);
     function clear() {
       window.gnmStopLive();
+      ui('attention').hidden = true;
+      ui('heat').onchange = ui('opacity').oninput = null;
+      material.color.copy(baseColor);
+      material.vertexColors = false;
+      material.needsUpdate = true;
       ui('live').hidden = true;
       ui('start').onclick = null;
       ui('center').onclick = null;
@@ -252,10 +258,71 @@
       };
     }
 
+    function setupAttention(result, face) {
+      if (!result.camera || !face.image_to_crop || !face.attention_heatmap_b64) return;
+      const target = mesh;
+      const toggle = ui('heat'), opacity = ui('opacity'), note = ui('heat-note');
+      const description = 'Estimated projection of the original 7×7 attention grid. Gray areas are unprojected. Animation moves the colors with the mesh.';
+      ui('attention').hidden = false;
+      toggle.checked = toggle.disabled = false;
+      opacity.disabled = true;
+      note.textContent = description;
+      let samples;
+      function paint() {
+        const enabled = toggle.checked;
+        const geometry = target.geometry;
+        opacity.disabled = !enabled;
+        ui('percent').textContent = opacity.value + '%';
+        if (enabled) {
+          let colors = geometry.getAttribute('color');
+          if (!colors) {
+            colors = new T.BufferAttribute(new Float32Array(result.vertices.length),3);
+            for (let i=0; i<colors.count; i++) baseColor.toArray(colors.array,i*3);
+            geometry.setAttribute('color', colors);
+          }
+          const mixed = new T.Color();
+          for (const {index,color} of samples) {
+            mixed.lerpColors(baseColor,color,opacity.valueAsNumber/100).toArray(colors.array,index*3);
+          }
+          colors.needsUpdate = true;
+        }
+        if (material.vertexColors !== enabled) {
+          material.vertexColors = enabled;
+          material.color.set(enabled ? 0xffffff : baseColor);
+          material.needsUpdate = true;
+        }
+        render();
+      }
+      opacity.oninput = paint;
+      toggle.onchange = async () => {
+        if (!samples) {
+          toggle.disabled = true;
+          note.textContent = 'Mapping attention to visible facial surfaces…';
+          try {
+            const {attentionColors} = await import('/static/gnm-attention.js');
+            samples = await attentionColors(T, result, face);
+          } catch (error) {
+            if (mesh === target) {
+              toggle.checked = toggle.disabled = false;
+              note.textContent = 'Projection unavailable. ' + error.message;
+            }
+            return;
+          }
+          if (mesh !== target) return;
+          toggle.disabled = false;
+          note.textContent = description;
+        }
+        paint();
+      };
+    }
+
     async function download(format) {
       const target = mesh;
       const snapshot = new T.Mesh(mesh.geometry.clone(), material.clone());
       snapshot.material.wireframe = false;
+      snapshot.geometry.deleteAttribute('color');
+      snapshot.material.vertexColors = false;
+      snapshot.material.color.copy(baseColor);
       snapshot.geometry.rotateX(Math.PI);
       snapshot.name = 'GNM Head';
       try {
@@ -285,7 +352,8 @@
     ui('obj').onclick = () => download('obj');
     ui('glb').onclick = () => download('glb');
 
-    function show({vertices, triangles, offsets}) {
+    function show(result) {
+      const {vertices, triangles, offsets} = result;
       clear();
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(vertices,3));
@@ -297,6 +365,7 @@
       mesh.scale.setScalar(.95/geometry.boundingSphere.radius);
       scene.add(mesh);
       reset();
+      setupAttention(result, selection.face);
       if (offsets) setupExpressions(geometry, offsets);
     }
     return {show, clear};

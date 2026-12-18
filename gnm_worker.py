@@ -12,6 +12,29 @@ from gnm.shape import gnm_numpy
 HEAD = dict(version=gnm_numpy.GNMMajorVersion.V4, variant=gnm_numpy.GNMVariant.HEAD)
 
 
+def expression_offsets(head, pose, vertices):
+    from gnm.shape.semantic_sampler import Expression, ExpressionSampler
+
+    # Google ships the decoder as v3. Full-head v4 shares its expression basis.
+    sampler = ExpressionSampler.from_local(gnm_numpy.GNMMajorVersion.V3)
+    controls = {
+        "Smile": Expression.SMILE_WIDE,
+        "Surprise": Expression.SURPRISE,
+        "Pucker": Expression.PUCKER,
+        "Frown": Expression.CORNERS_DOWN,
+        "Left wink": Expression.WINK_LEFT,
+        "Right wink": Expression.WINK_RIGHT,
+    }
+    offsets = {}
+    for label, category in controls.items():
+        # Average a fixed set of latent samples for repeatable expression targets.
+        samples = sampler.sample_expression(category, 32, rng=np.random.default_rng(42))
+        target = head(expression=samples.mean(axis=0), **pose)
+        # Signed micrometres keep the JSON small while retaining subpixel detail.
+        offsets[label] = np.rint((target - vertices) * 1e6).astype(np.int32).ravel().tolist()
+    return offsets
+
+
 def predict(mode, image, bbox):
     box = Rectangle(top_left=bbox[:2], size=bbox[2:])
     if mode == "landmarks":
@@ -29,9 +52,11 @@ def predict(mode, image, bbox):
     model = GMRModel.from_remote(**HEAD, preset=catalog.GMRModelPreset.VIT_LARGE)
     params = model.predict_from_rois([image], [model.roi_from_box(box)])
     head = gnm_numpy.GNM.from_remote(**HEAD)
-    vertices = head(identity=params.identity[0], expression=params.expression[0],
-                    rotations=params.rotations[0], translation=params.translation[0])
+    pose = dict(identity=params.identity[0], rotations=params.rotations[0],
+                translation=params.translation[0])
+    vertices = head(expression=params.expression[0], **pose)
     return {"vertices": np.asarray(vertices).reshape(-1).tolist(),
+            "offsets": expression_offsets(head, pose, vertices),
             "triangles": np.asarray(head.triangles).reshape(-1).tolist()}
 
 

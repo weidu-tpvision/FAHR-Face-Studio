@@ -100,6 +100,10 @@
     let mesh;
     const render = () => renderer.render(scene,camera);
     function clear() {
+      ui('studio').hidden = true;
+      ui('sliders').replaceChildren();
+      ui('original').onclick = null;
+      ui('export-status').textContent = '';
       if (!mesh) return;
       scene.remove(mesh);
       mesh.geometry.dispose();
@@ -127,7 +131,81 @@
       camera.updateProjectionMatrix();
       render();
     };
-    function show({vertices, triangles}) {
+    function setupExpressions(geometry, offsets) {
+      const position = geometry.getAttribute('position');
+      const base = position.array.slice();
+      const controls = Object.entries(offsets).map(([name, delta]) => {
+        const label = document.createElement('label');
+        label.className = 'text-sm text-slate-200';
+        const percent = document.createElement('span');
+        percent.className = 'float-right text-xs text-cyan-300';
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.value = 0;
+        input.className = 'block w-full mt-1 cursor-pointer';
+        input.setAttribute('aria-label', name);
+        input.oninput = blend;
+        label.append(percent, name, input);
+        ui('sliders').append(label);
+        return {input, percent, delta};
+      });
+      function blend() {
+        const total = controls.reduce((sum,c) => sum + c.input.valueAsNumber, 0);
+        position.array.set(base);
+        for (const {input, percent, delta} of controls) {
+          percent.textContent = input.value + '%';
+          if (!input.valueAsNumber) continue;
+          const factor = input.valueAsNumber / Math.max(100,total) * 1e-6;
+          for (let i=0; i<base.length; i++) position.array[i] += factor * delta[i];
+        }
+        position.needsUpdate = true;
+        geometry.computeVertexNormals();
+        geometry.computeBoundingSphere();
+        ui('export-status').textContent = '';
+        render();
+      }
+      ui('original').onclick = () => {
+        for (const {input} of controls) input.value = 0;
+        blend();
+      };
+      ui('studio').hidden = false;
+      blend();
+    }
+
+    async function download(format) {
+      const target = mesh;
+      const snapshot = new T.Mesh(mesh.geometry.clone(), material.clone());
+      snapshot.material.wireframe = false;
+      snapshot.geometry.rotateX(Math.PI);
+      snapshot.name = 'GNM Head';
+      try {
+        let data;
+        if (format === 'glb') {
+          const {GLTFExporter} = await import('/api/gnm/viewer/GLTFExporter.js');
+          data = await new GLTFExporter().parseAsync(snapshot, {binary:true});
+        } else {
+          const {OBJExporter} = await import('/api/gnm/viewer/OBJExporter.js');
+          data = new OBJExporter().parse(snapshot);
+        }
+        if (mesh !== target) return;
+        const link = document.createElement('a');
+        const type = format === 'glb' ? 'model/gltf-binary' : 'text/plain';
+        link.href = URL.createObjectURL(new Blob([data], {type}));
+        link.download = 'gnm-head.' + format;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        ui('export-status').textContent = 'Prepared ' + link.download;
+      } catch (error) {
+        if (mesh === target) ui('export-status').textContent = 'Export failed. ' + error.message;
+      } finally {
+        snapshot.geometry.dispose();
+        snapshot.material.dispose();
+      }
+    }
+    ui('obj').onclick = () => download('obj');
+    ui('glb').onclick = () => download('glb');
+
+    function show({vertices, triangles, offsets}) {
       clear();
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(vertices,3));
@@ -139,6 +217,7 @@
       mesh.scale.setScalar(.95/geometry.boundingSphere.radius);
       scene.add(mesh);
       reset();
+      if (offsets) setupExpressions(geometry, offsets);
     }
     return {show, clear};
   }

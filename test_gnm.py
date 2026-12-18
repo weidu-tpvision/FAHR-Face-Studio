@@ -12,6 +12,14 @@ import gnm_api
 
 
 class OptionalGNM(unittest.TestCase):
+    @patch("gnm_api.status", return_value={"head": True})
+    def test_local_viewer_assets(self, status):
+        for name in ("OBJExporter.js", "GLTFExporter.js"):
+            self.assertEqual(gnm_api.viewer(name).path,
+                             gnm_api.THREE / "examples/jsm/exporters" / name)
+        self.assertEqual(gnm_api.viewer("three.module.min.js").path,
+                         gnm_api.THREE / "build/three.module.min.js")
+
     def request(self, width=30):
         return gnm_api.infer("landmarks", UploadFile(BytesIO(b"portrait")), 10, 20, width, 40)
 

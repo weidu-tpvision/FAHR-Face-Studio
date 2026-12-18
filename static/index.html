@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAHR-Face Studio — Biological FaceAge & Foundation Model Explorer</title>
+  <script type="importmap">
+    {"imports":{"three":"/api/gnm/viewer/three.module.min.js"}}
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -475,6 +478,17 @@
             <span class="text-slate-400">Drag to rotate · Scroll to zoom</span>
           </div>
         </div>
+      </div>
+      <div id="gnm-studio" hidden class="mt-4 border-t border-slate-700 pt-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <h3 class="font-semibold">Expression Lab</h3>
+          <button id="gnm-original" class="mr-auto text-xs text-cyan-300">Restore original</button>
+          <button id="gnm-obj" class="text-sm rounded-lg border border-slate-600 px-3 py-2 hover:bg-slate-700">Export OBJ</button>
+          <button id="gnm-glb" class="text-sm rounded-lg bg-indigo-600 px-3 py-2 hover:bg-indigo-500">Export GLB</button>
+        </div>
+        <div id="gnm-sliders" class="grid grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 mt-4"></div>
+        <p class="text-xs text-slate-400 mt-3">Blend toward each expression. Above 100% total, sliders share the blend proportionally. Exports capture the current expression in the original view, without texture or rig.</p>
+        <p id="gnm-export-status" role="status" class="text-xs text-cyan-200"></p>
       </div>
     </section>
   </main>

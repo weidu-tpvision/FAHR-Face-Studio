@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 
 ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT / ".venv-gnm" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-THREE = ROOT / ".gnm-viewer/node_modules/three/build"
+THREE = ROOT / ".gnm-viewer/node_modules/three"
 router = APIRouter(prefix="/api/gnm")
 busy = threading.Lock()
 
@@ -22,15 +22,17 @@ busy = threading.Lock()
 def status():
     enabled = os.getenv("FAHR_DISABLE_GNM") != "1" and PYTHON.is_file()
     return {"landmarks": enabled, "head": enabled and all(
-        (THREE / f"three.{part}.min.js").is_file() for part in ("module", "core")
+        (THREE / "build" / f"three.{part}.min.js").is_file() for part in ("module", "core")
     )}
 
 
 @router.get("/viewer/{asset}")
-def viewer(asset: Literal["three.module.min.js", "three.core.min.js"]):
+def viewer(asset: Literal["three.module.min.js", "three.core.min.js",
+                          "OBJExporter.js", "GLTFExporter.js"]):
     if not status()["head"]:
         raise HTTPException(404)
-    return FileResponse(THREE / asset, media_type="text/javascript")
+    folder = "examples/jsm/exporters" if asset.endswith("Exporter.js") else "build"
+    return FileResponse(THREE / folder / asset, media_type="text/javascript")
 
 
 @router.post("/{mode}")

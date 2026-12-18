@@ -37,3 +37,4 @@ Thumbs.db
 .gnm-cache/
 .gnm-viewer/
 static/gnm-live-assets/
+mobile/app/src/main/assets/gnm_edge_xxs.tflite

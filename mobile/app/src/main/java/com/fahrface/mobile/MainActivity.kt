@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -104,6 +106,7 @@ fun FAHRFaceMobileApp() {
     var isMaeLoading by remember { mutableStateOf(false) }
 
     val activeFace = analysisResult?.faces?.getOrNull(selectedFaceIdx)
+    var mesh by remember(analysisResult, activeFace) { mutableStateOf<GnmMesh?>(null) }
 
     fun triggerAnalysis(bytes: ByteArray, detector: String = selectedDetector) {
         lastAnalyzedBytes = bytes
@@ -277,6 +280,12 @@ fun FAHRFaceMobileApp() {
                     icon = { Text("🧩", fontSize = 16.sp) },
                     label = { Text("MAE Rebuild", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                 )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = { Text("⁙", fontSize = 19.sp, color = SkyAccent) },
+                    label = { Text("Face Mesh", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                )
             }
         }
     ) { innerPadding ->
@@ -369,7 +378,92 @@ fun FAHRFaceMobileApp() {
                     isLoading = isMaeLoading,
                     onReroll = { triggerMae(Random.nextInt(100000)) }
                 )
+                3 -> if (!isLoading) {
+                    FaceMeshTab(analysisResult, selectedFaceIdx, mesh,
+                        onMesh = { mesh = it },
+                        onFace = { selectedFaceIdx = it; triggerMae(42) },
+                        onScan = { selectedTab = 0 })
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun FaceMeshTab(
+    result: AnalyzeResult?, index: Int, mesh: GnmMesh?,
+    onMesh: (GnmMesh) -> Unit, onFace: (Int) -> Unit, onScan: () -> Unit
+) {
+    val context = LocalContext.current.applicationContext
+    val face = result?.faces?.getOrNull(index)
+    val image = result?.originalBitmap
+    var opacity by remember { mutableFloatStateOf(0.9f) }
+    var failure by remember(face) { mutableStateOf<String?>(null) }
+    var attempt by remember(face) { mutableIntStateOf(0) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Face Mesh", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        Text("GNM  ·  Edge XXS", color = SkyAccent, fontSize = 13.sp)
+    }
+    if (image == null || face == null) {
+        Text("Scan a portrait or tap Sample to map 729 facial landmarks offline.", color = TextSecondary)
+        Button(onClick = onScan) { Text("Go to Scan & Age") }
+        return
+    }
+    if (result.faces.size > 1) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            result.faces.indices.forEach { i ->
+                FilterChip(selected = i == index, onClick = { if (index != i) onFace(i) },
+                    label = { Text("Face ${i + 1}") })
+            }
+        }
+    }
+    if (face.landmarks == null) {
+        Text("No face detected. Using the full image as a pre-cropped portrait.", color = AmberWarn)
+    }
+    if (mesh == null) {
+        LaunchedEffect(image, face, attempt) {
+            failure = null
+            try {
+                onMesh(GnmLandmarks.predict(context, image, face.bbox))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.message ?: "Could not run the bundled face mesh."
+            } catch (e: LinkageError) {
+                failure = "LiteRT is unavailable on this device."
+            }
+        }
+        if (failure != null) {
+            Text("Face mesh unavailable. $failure", color = AmberWarn)
+            OutlinedButton(onClick = { attempt++ }) { Text("Retry") }
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Mapping 729 points on device…", color = TextSecondary)
+        }
+        return
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
+        Image(mesh.crop, "Face ${index + 1} with 729 predicted landmarks", Modifier.fillMaxSize())
+        Canvas(Modifier.matchParentSize()) {
+            val scale = size.width / GnmLandmarks.SIZE
+            val radius = size.width * 0.0037f
+            for (i in mesh.points.indices step 2) {
+                val center = Offset((mesh.points[i] + 0.5f) * scale, (mesh.points[i + 1] + 0.5f) * scale)
+                drawCircle(Color(0xFF082F49).copy(alpha = opacity), radius * 1.35f, center)
+                drawCircle(Color(0xFF67E8F9).copy(alpha = opacity), radius, center)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("729 landmarks", color = SkyAccent, fontWeight = FontWeight.SemiBold)
+        Text("${mesh.elapsedMs} ms  ·  Offline", color = EmeraldGood, fontSize = 13.sp)
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = SurfaceSlate)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Point opacity   ${(opacity * 100).roundToInt()}%")
+            Slider(value = opacity, onValueChange = { opacity = it })
+            Text("Slide to zero to compare with the original crop.", fontSize = 12.sp, color = TextSecondary)
         }
     }
 }

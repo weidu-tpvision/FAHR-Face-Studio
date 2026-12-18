@@ -6,12 +6,13 @@ Built on top of [**FAHR-Face**](https://github.com/AIM-Harvard/FAHR-Face) (*Foun
 
 ![FAHR-Face Studio UI](docs/ui-screenshot.png)
 
-### Mobile Edition (Google Pixel 9 — 3-Tab On-Device AI)
+### Mobile Edition (Google Pixel 9)
 
-Designed for the **Google Pixel 9** (`412 × 915` viewport) with a clean, thumb-friendly **3-Tab Bottom Navigation Bar** (**Scan & Age** · **AI Heatmap** · **MAE Rebuild**), running **100% offline** directly on the device's Tensor G4 processor. Available both as a **Native Android App (`./mobile` in Kotlin & Jetpack Compose)** with on-device dual detectors (**RetinaFace ResNet50** & **YuNet**) and as an **Installable Mobile Web App (`/mobile`)**:
+The native Kotlin and Jetpack Compose app in `./mobile` has four offline tabs on Pixel 9. **Scan & Age**, **AI Heatmap**, **MAE Rebuild** and **Face Mesh** run locally. The separate mobile web interface at `/mobile` retains its three tabs.
 
 <p align="center">
   <img src="docs/mobile-pixel9-ui.png" alt="FAHR-Face Mobile Pixel 9 UI running live on device" width="360" />
+  <img src="docs/pixel9-gnm.png" alt="GNM Face Mesh with the bundled sample on the Pixel 9 emulator" width="360" />
 </p>
 
 ---
@@ -213,7 +214,9 @@ python3 -m venv .venv
 
 The [`./mobile`](mobile/) directory contains a native **Kotlin + Jetpack Compose (Material 3)** Android application built for the **Google Pixel 9**.
 
-It runs **100% Standalone On-Device AI (`OnDeviceAiEngine.kt`)** via `onnxruntime-android` (with zero network permissions in `AndroidManifest.xml`)—meaning **YuNet 5-point landmark detection**, **FAHR-FaceAge biological age + 12L×12H ViT Attention Rollout**, and **FAHR-Face 75% MAE reconstruction** all execute directly on the Pixel 9 with **zero PC backend and zero internet connection required** (even in Airplane Mode).
+The native app uses ONNX Runtime for the existing detectors, age, attention and MAE models. Google LiteRT runs the bundled [GNM GLR v4 Edge XXS model](https://huggingface.co/google/glr-v4) on CPU. The APK requests no Internet permission. All model files are packaged at build time.
+
+Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. No 3D head model is required. The interpreter is released after each prediction and the current result is reused across tabs.
 
 ### 1. Export & Quantize the PyTorch Models to ONNX (`export_onnx.py`)
 ```powershell
@@ -221,14 +224,19 @@ It runs **100% Standalone On-Device AI (`OnDeviceAiEngine.kt`)** via `onnxruntim
 ```
 This script wraps the PyTorch models with baked-in ImageNet normalization, 12-layer Attention Rollout matrix multiplication, and MAE patch unpatchifying, applies `UINT8` dynamic weight quantization (shrinking `fahr_faceage` from `327 MB` $\rightarrow$ `82.4 MB` and `fahr_face` from `426 MB` $\rightarrow$ `107.7 MB`), and copies them into `mobile/app/src/main/assets/`.
 
-### 2. Compile & Install the Standalone APK (`adb install`)
+### 2. Prepare GNM and install the standalone APK
+
+Run the setup script on the build computer. It verifies the SHA-256 digest of the 33 MB Edge XXS asset, reusing the local desktop cache when available or downloading it from Google’s model repository. Like the ONNX weights, the model is excluded from Git. No desktop Python environment or model downloads are required on the phone.
 ```powershell
-# Compile the standalone APK (~270 MB with all 3 AI models embedded)
+python setup_gnm_android.py
 cd mobile
 .\gradlew assembleDebug
 
 # Install onto your Pixel 9 via USB or Wireless Debugging
 adb install -r app\build\outputs\apk\debug\app-debug.apk
+
+# Optional instrumentation tests on a connected test device or emulator
+.\gradlew connectedDebugAndroidTest
 ```
 
 ---

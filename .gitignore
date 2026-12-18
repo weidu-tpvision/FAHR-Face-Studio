@@ -32,3 +32,7 @@ static/*.apk
 .DS_Store
 Thumbs.db
 .licenses/
+
+.venv-gnm/
+.gnm-cache/
+.gnm-viewer/

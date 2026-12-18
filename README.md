@@ -48,6 +48,38 @@ While the upstream research repository provides batch CLI scripts requiring a le
 
 ---
 
+## Optional desktop face mesh and 3D head
+
+The desktop page can run [Google GNM Prediction](https://github.com/google/GNM/tree/main/gnm/prediction)
+on the selected face. The base app and mobile clients have no GNM dependency.
+With Git, uv and npm installed, run these once from the repository root in PowerShell.
+
+```powershell
+uv venv --python 3.12 .venv-gnm
+uv pip install --python .venv-gnm "google-gnm[predict] @ git+https://github.com/google/GNM.git@d8cc2ed9b21cec0f13e88852df44cf84e0f7e0b7" pillow
+npm.cmd install --prefix .gnm-viewer --ignore-scripts --no-audit --no-fund three@0.180.0
+```
+
+Keep running FastAPI from the original environment. Refresh the desktop page,
+click **Try Sample Portrait**, then scroll to **6. Google GNM**. Select a face
+in the existing photo panel to switch subjects. Each action runs independently.
+
+- **Face Mesh** downloads the 33 MB Edge XXS model on first use. Adjust point
+  opacity to compare all 729 predicted positions with the photo.
+- **Build 3D Head** downloads the 1.9 GB ViT Large regressor and GNM Head v4
+  assets on first use. Allow several GB of disk and RAM. Drag to rotate,
+  scroll to zoom, or toggle wireframe in a WebGL 2 browser. This is a
+  single-image estimate of untextured geometry using direct regression.
+  Hidden features are inferred and may differ from the actual person.
+
+The browser sends the full-resolution JPEG returned by analysis and the selected
+face box to the local server. The worker processes one request at a time,
+removes temporary inputs and outputs on completion, and caches model files in
+`.gnm-cache/`. Model startup repeats per request to release memory between runs.
+If a download fails, check server logs and retry. To hide the panel and disable
+both endpoints, set `$env:FAHR_DISABLE_GNM='1'` before starting FastAPI.
+Run `python -m unittest test_gnm` in the base environment for offline checks.
+
 ## Architecture & Pipeline
 
 ```mermaid

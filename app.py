@@ -15,6 +15,7 @@ from face_pipeline import (
     is_retinaface_available,
 )
 from model_service import FAHRFaceService, pil_to_base64
+from gnm_api import router as gnm_router
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -34,6 +35,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(gnm_router)
 service = FAHRFaceService()
 
 

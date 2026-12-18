@@ -25,6 +25,16 @@
     input[type="range"] {
       accent-color: #38bdf8;
     }
+    #gnm-photo, #gnm-model {
+      width: min(100%, 58vh);
+      justify-self: center;
+    }
+    @media (min-width: 560px) {
+      #gnm-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-height: 720px) {
+      body:has(#gnm:not([hidden])) > header { position: static; }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -444,6 +454,29 @@
       </div>
 
     </section>
+    <section id="gnm" hidden class="glass-card lg:col-span-12 rounded-2xl p-5 shadow-xl">
+      <div class="flex flex-wrap items-center gap-3">
+        <h2 class="font-semibold mr-auto">6. Google GNM <span id="gnm-face" class="text-slate-400 text-sm"></span></h2>
+        <button id="gnm-landmarks" disabled class="rounded-lg bg-cyan-900 hover:bg-cyan-800 disabled:opacity-40 px-4 py-2 text-sm">Face Mesh · 729 points</button>
+        <button id="gnm-head" disabled class="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 px-4 py-2 text-sm">Build 3D Head</button>
+      </div>
+      <p class="text-xs text-slate-400 mt-3">Local inference on the selected face. First use downloads about 33 MB for landmarks or 1.9 GB plus geometry assets for 3D.</p>
+      <p id="gnm-message" role="status" class="text-sm text-cyan-200 mt-2"></p>
+      <div id="gnm-results" class="grid gap-4 mt-3">
+        <div id="gnm-photo" hidden>
+          <canvas id="gnm-overlay" width="800" height="800" class="w-full rounded-xl bg-slate-950"></canvas>
+          <label class="text-xs">Point opacity <input id="gnm-alpha" type="range" min="0" max="1" step=".05" value=".9"></label>
+        </div>
+        <div id="gnm-model" hidden>
+          <canvas id="gnm-canvas" class="w-full aspect-square rounded-xl touch-none cursor-grab"></canvas>
+          <div class="flex flex-wrap items-center gap-3 text-xs mt-1">
+            <label><input id="gnm-wire" type="checkbox"> Wireframe</label>
+            <button id="gnm-reset" class="text-cyan-300">Reset view</button>
+            <span class="text-slate-400">Drag to rotate · Scroll to zoom</span>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Footer Disclaimer -->
@@ -451,6 +484,7 @@
     For academic research and educational exploration only. Model weights (CC BY-NC-SA 4.0) by Haugg, Lee, et al. (AIM-Harvard, <em>The Lancet Digital Health</em> 2026).
   </footer>
 
+  <script src="/static/gnm.js"></script>
   <script>
     // State
     let currentFileBlob = null;
@@ -656,6 +690,7 @@
 
     async function runAnalysis(autoRunMae = false) {
       if (!currentFileBlob) return;
+      window.gnmSelect?.(null);
       hideError();
       btnAnalyze.disabled = true;
       loadingBanner.classList.remove('hidden');
@@ -855,6 +890,7 @@
       renderFaceSelectorStrip();
 
       const face = currentAnalysisData.faces[idx];
+      window.gnmSelect?.(face, idx, loadedOriginalImg);
       valPredictedAge.textContent = face.predicted_age.toFixed(1);
       valFaceConf.textContent = face.is_fallback
         ? 'Direct full-image crop (pre-aligned fallback)'

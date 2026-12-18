@@ -465,7 +465,18 @@
       </div>
       <p class="text-xs text-slate-400 mt-3">Local inference on the selected face. First use downloads about 33 MB for landmarks or 1.9 GB plus geometry assets for 3D.</p>
       <p id="gnm-message" role="status" class="text-sm text-cyan-200 mt-2"></p>
+      <div id="gnm-live" hidden class="mt-4 rounded-xl border border-slate-700 bg-slate-950/60 p-3">
+        <div class="flex flex-wrap gap-3 items-center">
+          <button id="gnm-start" class="rounded-lg bg-teal-700 hover:bg-teal-600 text-sm px-4 py-2">Start live animation</button>
+          <button id="gnm-center" hidden class="text-sm text-cyan-300">Recenter pose</button>
+          <span id="gnm-live-status" role="status" class="text-xs text-slate-300">One face · Camera stays in this browser · No recording</span>
+        </div>
+      </div>
       <div id="gnm-results" class="grid gap-4 mt-3">
+        <div id="gnm-preview" hidden class="self-center">
+          <video id="gnm-video" muted playsinline class="w-full rounded-xl bg-slate-950" style="transform:scaleX(-1)"></video>
+          <p class="text-xs mt-2 text-teal-300">Live camera · Mirrored preview</p>
+        </div>
         <div id="gnm-photo" hidden>
           <canvas id="gnm-overlay" width="800" height="800" class="w-full rounded-xl bg-slate-950"></canvas>
           <label class="text-xs">Point opacity <input id="gnm-alpha" type="range" min="0" max="1" step=".05" value=".9"></label>
@@ -659,10 +670,12 @@
 
     // Webcam Controls
     btnWebcamToggle.addEventListener('click', async () => {
+      window.gnmStopLive?.();
       if (webcamStream) {
         stopWebcam();
         return;
       }
+      btnWebcamToggle.disabled = true;
       try {
         webcamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 720 } });
         webcamVideo.srcObject = webcamStream;
@@ -670,6 +683,8 @@
         webcamBtnLabel.textContent = 'Close Webcam';
       } catch (err) {
         showError('Could not access webcam: ' + err.message);
+      } finally {
+        btnWebcamToggle.disabled = false;
       }
     });
 

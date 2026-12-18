@@ -36,3 +36,4 @@ Thumbs.db
 .venv-gnm/
 .gnm-cache/
 .gnm-viewer/
+static/gnm-live-assets/

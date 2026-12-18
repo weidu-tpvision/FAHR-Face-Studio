@@ -91,6 +91,31 @@ If a download fails, check server logs and retry. To hide the panel and disable
 both endpoints, set `$env:FAHR_DISABLE_GNM='1'` before starting FastAPI.
 Run `python -m unittest test_gnm` in the base environment for offline checks.
 
+### Live webcam animation (optional desktop add-on)
+
+After installing the GNM viewer, run `python setup_gnm_live.py` from the
+repository root. This installs MediaPipe Tasks Vision in the optional viewer
+directory, verifies the downloaded Face Landmarker model by SHA-256, and
+stages the browser files under `static/gnm-live-assets/`. These files stay
+out of Git. The rest of the app works without this step.
+
+1. Open the desktop page on localhost or HTTPS. Refresh if it was already open.
+2. Analyze a portrait and select **Build 3D Head**. The portrait supplies the
+   head geometry. The person using the camera can be different.
+3. Face the camera, click **Start live animation**, and allow video access.
+   The first tracked pose sets the center. Use **Recenter pose** to change it.
+4. Turn or tilt your head, smile, wink, or pucker. The mirrored preview and
+   tracking rate appear beside the viewer. Exports capture a single expression.
+5. **Stop live animation** restores manual expression settings and rotation.
+   Changing faces, starting another analysis, hiding the page or switching to
+   **Use Webcam** also stops the animation.
+
+Live mode uses one face, smooths pose and maps browser-side MediaPipe scores
+to the six GNM expression targets. These are approximate whole-face blends,
+so simultaneous movements can be less pronounced. The app does not record,
+upload or request audio for live animation. The separate **Capture & Analyze
+Frame** action sends a still image to the FAHR server as before.
+
 ## Architecture & Pipeline
 
 ```mermaid

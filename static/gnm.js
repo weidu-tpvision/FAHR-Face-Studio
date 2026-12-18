@@ -73,7 +73,7 @@
       } else {
         target.points = result.points;
       }
-      ui('photo').hidden = false;
+      ui('photo').hidden = !ui('preview').hidden;
       draw();
       ui('message').textContent = mode === 'head' ? 'Estimated 3D geometry · single view' : '729 landmarks predicted';
     } catch (error) {
@@ -98,8 +98,18 @@
     scene.add(light, new T.HemisphereLight(0xe0f2fe,0x737bbd,1.5));
     const material = new T.MeshStandardMaterial({color:0xb8cee4, side:T.DoubleSide});
     let mesh;
+    let live;
+    window.gnmStopLive = () => live?.stop();
+    window.addEventListener('pagehide', window.gnmStopLive);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) window.gnmStopLive();
+    });
     const render = () => renderer.render(scene,camera);
     function clear() {
+      window.gnmStopLive();
+      ui('live').hidden = true;
+      ui('start').onclick = null;
+      ui('center').onclick = null;
       ui('studio').hidden = true;
       ui('sliders').replaceChildren();
       ui('original').onclick = null;
@@ -120,7 +130,7 @@
     ui('wire').onchange = e => { material.wireframe = e.target.checked; render(); };
     canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId);
     canvas.onpointermove = e => {
-      if (!mesh || !canvas.hasPointerCapture(e.pointerId)) return;
+      if (live || !mesh || !canvas.hasPointerCapture(e.pointerId)) return;
       mesh.rotation.y += e.movementX*.01;
       mesh.rotation.x += e.movementY*.01;
       render();
@@ -147,7 +157,7 @@
         input.oninput = blend;
         label.append(percent, name, input);
         ui('sliders').append(label);
-        return {input, percent, delta};
+        return {name, input, percent, delta};
       });
       function blend() {
         const total = controls.reduce((sum,c) => sum + c.input.valueAsNumber, 0);
@@ -169,7 +179,77 @@
         blend();
       };
       ui('studio').hidden = false;
+      setupLive(controls, blend);
       blend();
+    }
+
+    function setupLive(controls, blend) {
+      const status = text => ui('live-status').textContent = text;
+      ui('live').hidden = false;
+      status('One face · Camera stays in this browser · No recording');
+      ui('start').onclick = async () => {
+        if (live) return live.stop();
+        if (document.getElementById('btn-webcam-toggle').disabled) {
+          status('Finish the snapshot camera request first.');
+          return;
+        }
+        stopWebcam();
+        const controller = new AbortController();
+        const saved = controls.map(c => c.input.value);
+        const orientation = mesh.quaternion.clone();
+        const motion = new T.Quaternion();
+        let origin;
+        function setActive(active) {
+          ui('start').textContent = active ? 'Stop live animation' : 'Start live animation';
+          ui('start').classList.toggle('bg-rose-700', active);
+          ui('start').classList.toggle('bg-teal-700', !active);
+          ui('center').hidden = ui('preview').hidden = !active;
+          ui('photo').hidden = active;
+          ui('reset').disabled = ui('original').disabled = active;
+          for (const c of controls) c.input.disabled = active;
+        }
+        function stop(message = 'Camera off · Manual settings restored') {
+          if (controller.signal.aborted) return;
+          controller.abort();
+          live = null;
+          setActive(false);
+          mesh.quaternion.copy(orientation);
+          controls.forEach((c,i) => c.input.value = saved[i]);
+          blend();
+          status(message);
+        }
+        function animate(weights, data) {
+          const q = new T.Quaternion();
+          if (data) {
+            const matrix = new T.Matrix4().fromArray(data);
+            q.setFromRotationMatrix(new T.Matrix4().extractRotation(matrix)).normalize();
+            // Reflect yaw and roll to follow the mirrored video preview.
+            q.y *= -1;
+            q.z *= -1;
+            origin ??= q.clone().invert();
+            q.multiply(origin);
+          }
+          motion.slerp(q, .38);
+          mesh.quaternion.copy(motion).multiply(orientation);
+          for (const {input,name} of controls) {
+            const amount = (weights[name] || 0) * 100;
+            const current = input.valueAsNumber;
+            input.value = Math.abs(amount-current) < 2 ? amount : current + .55*(amount-current);
+          }
+          blend();
+        }
+        live = {stop};
+        ui('center').onclick = () => { origin = null; };
+        setActive(true);
+        try {
+          const {track} = await import('/static/gnm-live.js');
+          if (!controller.signal.aborted) {
+            await track(ui('video'), controller.signal, animate, status, stop);
+          }
+        } catch (error) {
+          stop(error.name === 'NotAllowedError' ? 'Camera permission denied.' : error.message);
+        }
+      };
     }
 
     async function download(format) {

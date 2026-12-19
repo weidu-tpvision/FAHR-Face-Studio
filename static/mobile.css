@@ -1,0 +1,151 @@
+/* Phone shell. Keep Android browser bars and display cutouts outside the controls. */
+:root {
+  --side: max(16px, (100vw - 500px) / 2);
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --header: calc(60px + var(--top));
+  --portrait: clamp(210px, 100svh - 508px, min(80vw, 445px));
+  --heat: clamp(200px, 100svh - 558px, min(74vw, 410px));
+  --tiles: min(100%, max(245px, 100svh - 479px));
+  --stage: min(95vw, 49svh, 470px);
+  font-family: Roboto, system-ui, sans-serif;
+  scroll-padding: var(--header) 0 calc(84px + var(--bottom));
+}
+body { padding-bottom: calc(80px + var(--bottom)); -webkit-tap-highlight-color: transparent }
+header, main, footer, nav { width: 100%; padding-inline: var(--side) }
+header {
+  position: sticky; top: 0; z-index: 3; background: var(--bg); border: none;
+  padding-block: var(--top) 0; height: var(--header); gap: 8px; flex-wrap: nowrap;
+}
+header > svg { width: 30px; height: 30px; color: var(--accent) }
+.identity { flex: 1; font-size: clamp(15px,4.4vw,19px); font-weight: 650; letter-spacing: -.5px; line-height: 1.3 }
+.identity small { display: block; font-size: 12px; font-weight: 450; color: #5addb6; letter-spacing: 0; margin-top: 2px }
+button, select { min-height: 46px; border-radius: 13px }
+button { touch-action: manipulation }
+#btn-sample { background: transparent; color: var(--accent); border: none; padding: 6px }
+#settings, #fullscreen { width: 44px; margin-right: -8px; padding: 8px }
+#settings svg, #fullscreen svg, nav svg { display: block; width: 22px; height: 22px }
+nav {
+  position: fixed; bottom: 0; inset-inline: 0; z-index: 3; background: var(--panel);
+  border-radius: 0; border: 0; border-top: 1px solid var(--line); gap: 2px;
+  padding: 6px max(6px, (100vw - 530px)/2) calc(6px + var(--bottom));
+}
+nav button {
+  flex: 1; min-width: 0; flex-direction: column; font-size: clamp(10px, 3vw, 13px);
+  line-height: 16px; height: 58px; padding: 6px 0; gap: 5px;
+}
+main { padding-block: 0 10px }
+.toolbar { padding: 0 0 6px; gap: 6px }
+.toolbar h1 { margin-right: auto; font-size: clamp(17px, 4.7vw, 21px); letter-spacing: -.02em }
+.toolbar label, #compare, #gnm-model label, #gnm-attention label {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--muted);
+}
+input[type=checkbox] { width: 19px; height: 19px; margin: 0 }
+#face-selector-strip { flex-wrap: nowrap; overflow-x: auto; margin: 4px 0; padding-block: 3px }
+#face-selector-strip button { flex-shrink: 0 }
+#face-count-badge { font-size: 13px; color: var(--muted) }
+.portrait, .map { background: #060c15; border-radius: 19px; overflow: hidden }
+#photo-canvas, #canvas-placeholder img {
+  display: block; max-width: 100%; max-height: var(--portrait); margin: auto;
+}
+#canvas-placeholder { margin: auto; max-width: 100% }
+main:has(#loading-banner:not(.hidden)) :is(#canvas-placeholder, #welcome) { display: none }
+.actions { background: var(--panel); padding: 12px; gap: 10px; flex-wrap: nowrap }
+.actions button { flex: 1; font-size: 15px; padding: 8px }
+.actions svg { display: block; width: 19px; height: 19px }
+.panel {
+  background: var(--panel); border: 1px solid var(--line); padding: 14px 16px 3px;
+  border-radius: 19px; margin-top: 10px;
+}
+#welcome h2 { font-size: 21px }
+#welcome p { margin: 8px 0 12px }
+#welcome #intro { font-size: 15px; color: #dae6f3 }
+h2 { font-size: 15px; font-weight: 550; letter-spacing: 0 }
+.estimate { font-size: 14px; margin: 0 0 8px }
+.estimate strong { font-size: 43px }
+.age { font-size: 13px; color: var(--muted) }
+#chrono-age-input { display: block; margin-top: 4px; width: 110px; color: white; text-align: left; padding: 8px 12px; min-height: 46px }
+#val-age-gap { font-size: 16px }
+.scale { margin-top: 12px }
+#val-age-gap-status { font-size: 13px; margin: 5px 0 0 }
+#age-gap-gauge-wrapper:not(.hidden) + #val-age-gap-status {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; margin: 0;
+}
+details { padding: 0; margin: 8px 0 0 }
+details[open] { padding-bottom: 12px }
+summary { display: flex; justify-content: space-between; align-items: center; min-height: 46px }
+summary::after { content: ''; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-right: 5px }
+details[open] summary::after { transform: rotate(225deg) }
+.heat { width: min(100%, var(--heat)); margin: auto }
+.heat img, .tiles img { display: block }
+.tiles { width: var(--tiles); margin: auto; gap: 10px 12px }
+.tiles figcaption { margin-top: 4px; font-size: 13px }
+.tiles img { border-radius: 15px }
+.mae-placeholder { display: grid; place-items: center }
+input[type=range] { height: 44px; margin: 0; cursor: pointer }
+#regional-bars-container .row { margin-top: 5px }
+#regional-bars-container strong { color: var(--accent); font-weight: 500 }
+progress { appearance: none; height: 5px; border-radius: 6px; overflow: hidden }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 6px }
+hr { margin: 10px 0 }
+#btn-run-mae, #btn-reroll-mae { flex: 1; padding-inline: 4px; margin-top: 10px }
+#mae-state { margin: 6px 0; font-size: 13px }
+#mae-state:empty { display: none }
+main.expanded #fullscreen { margin-right: 0 }
+#gnm .mesh-tools button { flex: 1; margin: 0 0 10px }
+#gnm-head[aria-pressed=false] { background: var(--panel); color: var(--muted) }
+#gnm:has(#gnm-model[hidden]) :is(#gnm-attention, #gnm-live, #gnm-studio) { display: none }
+#gnm-info { display: block; margin-bottom: 8px }
+#gnm-message { margin: 4px 0 }
+#gnm-results { background: var(--bg); padding: 0; flex-wrap: wrap }
+#gnm-results > div { width: min(100%,var(--stage)) }
+#gnm-results canvas, #gnm-results video { display: block; border-radius: 16px }
+#gnm-results:has(#gnm-preview:not([hidden])) > div,
+#gnm:has(#compare-photo:checked) #gnm-results:has(#gnm-model:not([hidden])) > div { width: 48% }
+#gnm-model > div { gap: 5px 16px }
+#gnm-model span { color: var(--muted) }
+#gnm:has(#gnm-model:not([hidden])):not(:has(#compare-photo:checked)) #gnm-photo,
+#gnm:has(#gnm-model[hidden]) #compare, #gnm:has(#gnm-preview:not([hidden])) #compare { display: none }
+#gnm:has(details[open]) #gnm-results:has(#gnm-model:not([hidden])):not(:has(#gnm-preview:not([hidden]))) {
+  position: sticky; top: var(--header); z-index: 1;
+  scroll-margin-top: 4px;
+}
+#gnm:has(details[open]) #gnm-results:has(#gnm-model:not([hidden])) > div { width: min(48%, 28svh) }
+#gnm:has(details[open]) #gnm-model > div { display: none }
+#gnm:has(details[open]):has(#gnm-model:not([hidden])):has(#gnm-preview[hidden]) :is(#compare, #gnm-attention, #gnm-live) { display: none }
+#gnm-studio details > div:first-of-type { display: flex; gap: 5px; flex-wrap: wrap }
+#gnm-studio details > div:first-of-type button { flex: 1; padding-inline: 3px; margin: 0; font-size: 13px }
+#gnm-attention input[type=range] { margin: 0; min-width: 0 }
+#gnm-sliders label { display: grid; grid-template-columns: 76px 1fr 44px; align-items: center; gap: 6px }
+#gnm-sliders span { grid-area: 1 / 3; text-align: right }
+#gnm-sliders input { grid-area: 1 / 2; min-width: 0 }
+#gnm-live-status { margin-block: 6px }
+footer { justify-content: center; text-align: center; font-size: 12px }
+dialog { max-height: 90dvh }
+select { font-size: 16px }
+main.expanded {
+  --header: var(--top);
+  --portrait: min(80dvh, 100vw);
+  --heat: min(80dvh, 100vw);
+  --tiles: min(100%, 82dvh);
+  padding: var(--top) 6px calc(10px + var(--bottom));
+}
+main.expanded .toolbar { position: sticky; top: 0; background: var(--bg); z-index: 2 }
+@media (max-width: 360px) {
+  :root { --side: 10px }
+  header { gap: 4px }
+  header > svg { width: 24px }
+  .toolbar label { font-size: 13px }
+  .panel { padding-inline: 12px }
+  #chrono-age-input { width: 94px }
+  #btn-reroll-mae { font-size: 13px }
+}
+@media (max-height: 540px) {
+  :root { --header: 0px; --portrait: 65svh; --heat: 65svh; --tiles: min(100%, 85svh); --stage: 65svh }
+  header { position: static; height: auto }
+  nav button { height: 46px; flex-direction: row }
+  nav svg { display: none }
+  body:has(#chrono-age-input:focus) nav { display: none }
+}

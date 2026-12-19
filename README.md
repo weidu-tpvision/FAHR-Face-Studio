@@ -12,7 +12,7 @@ Use **Settings** for the detector, pre-aligned images, model status and the mobi
 
 ### Mobile Edition (Google Pixel 9)
 
-The native Kotlin and Jetpack Compose app in `./mobile` runs offline. Use **Analyze** to choose a photo, take a selfie or compare each face with an optional age. **Explain** shows attention over the aligned portrait. **Reconstruct** compares the original, masked input, composite and raw prediction. **3D Studio** includes landmarks, a rotatable head, expressions and live animation. The separate mobile web interface at `/mobile` retains its three tabs.
+The native Kotlin and Jetpack Compose app in `./mobile` runs offline. Use **Analyze** to choose a photo, take a selfie or compare each face with an optional age. **Explain** shows attention over the aligned portrait. **Reconstruct** compares the original, masked input, composite and raw prediction. **3D Studio** includes landmarks, a rotatable head, expressions and live animation.
 
 The sample opens automatically. Use **Settings** to switch between RetinaFace and YuNet. Changing detectors runs a fresh analysis. The expand button hides the app header and navigation. Tap restore or use Android Back to return.
 
@@ -216,6 +216,10 @@ python3 -m venv .venv
 - **Desktop Studio UI:** Open **`http://127.0.0.1:8000`** in your browser.
 - **Pixel 9 Mobile Web UI:** Open **`http://127.0.0.1:8000/mobile`** (or `http://<your-pc-lan-ip>:8000/mobile` on your phone's Chrome browser and tap *"Add to Home screen"*).
 
+The mobile web page uses the same four workspaces as Android and sends selected photos to the FastAPI server. Tap **Sample** to try it without a personal photo. **Settings** includes detector selection and a link back to Desktop Studio. **Reconstruct** supports 25–90% masking. **3D Studio** requires the optional GNM server setup. Drag to rotate and pinch to zoom. Live animation needs a secure browser context such as HTTPS or localhost.
+
+Open `/mobile?autorun=1` for the sample. Add `&tab=heatmap`, `&tab=mae` or `&tab=mesh` to start in a specific workspace. Building a 3D head requires a separate tap.
+
 ---
 
 ## Building & Installing the Standalone Android App on Google Pixel 9 (`./mobile`)
@@ -316,7 +320,8 @@ Once the server is running, interactive Swagger documentation is available at `h
 │   ├── studio.css           # Responsive desktop viewer and controls
 │   ├── studio.js            # Analysis, visualization and camera controls
 │   ├── face-age.js          # Per-face comparisons and report generation
-│   ├── mobile.html          # Pixel 9 3-Tab Mobile UI (412×915 viewport + PWA)
+│   ├── mobile.html          # Mobile web workspaces using the shared Studio scripts
+│   ├── mobile.css           # Phone layout, touch controls and safe-area spacing
 │   ├── manifest.json        # PWA Web App Manifest for Android home screen installation
 │   └── sample_face.jpg      # Synthetic studio portrait for 1-click demo testing
 ├── mobile/                  # Standalone Native Android App (Kotlin + Jetpack Compose + ONNX Runtime)

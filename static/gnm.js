@@ -1,6 +1,16 @@
 (() => {
   const ui = name => document.getElementById('gnm-' + name);
   const modes = ['landmarks', 'head'];
+  const comparison = document.getElementById('compare-photo');
+  const editor = ui('studio').querySelector('details');
+  if (comparison) {
+    editor.addEventListener('toggle', () => {
+      if (editor.open) {
+        comparison.checked = false;
+        ui('results').scrollIntoView({block: 'start'});
+      }
+    });
+  }
   let available = {}, selection, pending = false, viewer;
   function refresh() {
     for (const mode of modes) ui(mode).disabled = pending || !selection || !available[mode];
@@ -39,6 +49,12 @@
     if (face && selection?.face === face) return;
     selection = face ? {face, image} : null;
     viewer?.clear();
+    if (comparison) {
+      comparison.checked = false;
+      editor.open = false;
+      ui('head').textContent = 'Build 3D head';
+      for (const mode of modes) ui(mode).setAttribute('aria-pressed', false);
+    }
     ui('model').hidden = true;
     ui('photo').hidden = !face;
     if (face) draw();
@@ -48,13 +64,28 @@
   };
   window.gnmSelect(null);
 
+  function displayResult(mode) {
+    if (comparison) {
+      ui('model').hidden = mode !== 'head';
+      if (selection.hasHead) ui('head').textContent = '3D head';
+      for (const name of modes) ui(name).setAttribute('aria-pressed', name === mode);
+    }
+    ui('photo').hidden = !ui('preview').hidden;
+    draw();
+    ui('message').textContent = mode === 'head' ? 'Estimated 3D geometry · single view' : '729 landmarks predicted';
+  }
+
   async function run(mode) {
     const target = selection;
+    if (comparison) {
+      if (mode === 'landmarks') window.gnmStopLive?.();
+      if (mode === 'head' ? target.hasHead : target.points) return displayResult(mode);
+    }
     pending = true;
     refresh();
     ui('message').textContent = mode === 'head'
-      ? 'Building the 3D head locally… First use may take several minutes.'
-      : 'Predicting 729 landmarks locally…';
+      ? 'Building the 3D head on the server… First use may take several minutes.'
+      : 'Predicting 729 landmarks…';
     try {
       if (mode === 'head' && !viewer) {
         const three = await import('/api/gnm/viewer/three.module.min.js');
@@ -70,14 +101,13 @@
       if (selection !== target) return;
       if (!response.ok) throw new Error(result.detail);
       if (mode === 'head') {
-        ui('model').hidden = false;
         viewer.show(result);
+        target.hasHead = true;
+        ui('model').hidden = false;
       } else {
         target.points = result.points;
       }
-      ui('photo').hidden = !ui('preview').hidden;
-      draw();
-      ui('message').textContent = mode === 'head' ? 'Estimated 3D geometry · single view' : '729 landmarks predicted';
+      displayResult(mode);
     } catch (error) {
       if (selection === target) ui('message').textContent = error.message;
     } finally {
@@ -136,18 +166,38 @@
     }
     ui('reset').onclick = reset;
     ui('wire').onchange = e => { material.wireframe = e.target.checked; render(); };
-    canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId);
+    const pointers = new Map();
+    const distance = () => {
+      const [a, b] = pointers.values();
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    function zoom(factor) {
+      camera.zoom = T.MathUtils.clamp(camera.zoom * factor, .5, 6);
+      camera.updateProjectionMatrix();
+      render();
+    }
+    canvas.onpointerdown = e => {
+      if (live || !mesh) return;
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, e);
+    };
+    canvas.onlostpointercapture = e => pointers.delete(e.pointerId);
     canvas.onpointermove = e => {
-      if (live || !mesh || !canvas.hasPointerCapture(e.pointerId)) return;
-      mesh.rotation.y += e.movementX*.01;
-      mesh.rotation.x += e.movementY*.01;
+      const previous = pointers.get(e.pointerId);
+      if (live || !mesh || !previous) return;
+      const before = pointers.size === 2 ? distance() : 0;
+      pointers.set(e.pointerId, e);
+      if (pointers.size > 1) {
+        if (before > 0) zoom(distance() / before);
+        return;
+      }
+      mesh.rotation.y += (e.clientX - previous.clientX)*.01;
+      mesh.rotation.x += (e.clientY - previous.clientY)*.01;
       render();
     };
     canvas.onwheel = e => {
       e.preventDefault();
-      camera.zoom = T.MathUtils.clamp(camera.zoom * Math.exp(-e.deltaY*.001), .5, 6);
-      camera.updateProjectionMatrix();
-      render();
+      zoom(Math.exp(-e.deltaY*.001));
     };
     function setupExpressions(geometry, offsets) {
       const position = geometry.getAttribute('position');

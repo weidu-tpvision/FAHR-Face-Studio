@@ -9,6 +9,9 @@ let webcamStream = null;
 
 // DOM Elements
 const fileInput = document.getElementById('file-input');
+const cameraInput = document.getElementById('camera-input');
+const mobile = document.body.classList.contains('mobile');
+const serverStatus = document.getElementById('server-status');
 const dropzone = document.getElementById('dropzone');
 const btnSample = document.getElementById('btn-sample');
 const chronoAgeInput = document.getElementById('chrono-age-input');
@@ -80,11 +83,13 @@ async function refreshStatus() {
     updateStatusPills(st);
   } catch (e) {
     byId('status-device').textContent = 'Server unavailable';
+    if (serverStatus) serverStatus.textContent = 'Server unavailable';
   }
 }
 
 function updateStatusPills(st) {
   if (!st) return;
+  if (serverStatus) serverStatus.textContent = 'Web · ' + st.device.toUpperCase() + ' server';
   byId('status-device').textContent = 'Device · ' + st.device.toUpperCase();
   for (const key of ['age','mae']) {
     const state = st[key + '_model_loaded'] ? 'Ready' :
@@ -111,19 +116,26 @@ function showMode(mode) {
   for (const panel of document.querySelectorAll('[data-panel]')) {
     panel.hidden = !currentAnalysisData || panel.dataset.panel !== mode;
   }
-  btnSample.hidden = !currentAnalysisData;
+  btnSample.hidden = !mobile && !currentAnalysisData;
   byId('welcome').hidden = !!currentAnalysisData;
   byId('intro').textContent = modes[mode][1];
-  byId('view-title').textContent = currentAnalysisData
-    ? modes[mode][0] + ' · Face ' + (selectedFaceIndex + 1) : 'Sample portrait';
+  const suffix = mobile ? '' : ' · Face ' + (selectedFaceIndex + 1);
+  byId('view-title').textContent = currentAnalysisData || mobile
+    ? modes[mode][0] + suffix : 'Sample portrait';
+  if (mobile) {
+    document.querySelector('.portrait').hidden = !!currentAnalysisData && mode !== 'scan';
+    window.scrollTo(0, 0);
+    dropzone.scrollTop = 0;
+  }
 }
 document.querySelectorAll('nav button').forEach(button => {
   button.onclick = () => showMode(button.dataset.mode);
 });
 byId('settings').onclick = () => byId('preferences').showModal();
 byId('dismiss').onclick = hideError;
-byId('upload').onclick = byId('pick').onclick = () => fileInput.click();
-byId('cancel-camera').onclick = stopWebcam;
+byId('upload').onclick = () => fileInput.click();
+byId('pick')?.addEventListener('click', () => fileInput.click());
+byId('cancel-camera')?.addEventListener('click', stopWebcam);
 // Embedded browsers may ignore or deny native fullscreen. Expand within the page too.
 function expandViewer(expanded) {
   dropzone.classList.toggle('expanded', expanded);
@@ -147,7 +159,10 @@ document.addEventListener('fullscreenchange', () => expandViewer(document.fullsc
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.fullscreenElement) expandViewer(false);
 });
-showMode('scan');
+const params = new URLSearchParams(location.search);
+const tab = params.get('tab');
+const initialMode = tab === 'heatmap' ? 'heat' : tab;
+showMode(mobile && Object.hasOwn(modes, initialMode) ? initialMode : 'scan');
 canvasPlaceholder.onclick = () => btnSample.click();
 btnSample.addEventListener('click', async () => {
   const request = ++sourceId;
@@ -164,11 +179,13 @@ btnSample.addEventListener('click', async () => {
 });
 
 // File selection & Drag-and-Drop
-fileInput.addEventListener('change', (e) => {
-  if (e.target.files && e.target.files[0]) {
-    handleSelectedBlob(e.target.files[0]);
-  }
-});
+for (const input of [fileInput, cameraInput]) {
+  input?.addEventListener('change', () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) handleSelectedBlob(file);
+  });
+}
 
 dropzone.addEventListener('dragover', (e) => {
   e.preventDefault();
@@ -190,13 +207,13 @@ function handleSelectedBlob(blob, sample = false) {
   stopWebcam();
   currentFileBlob = blob;
   isSample = sample;
-  fileInput.value = '';
   runAnalysis();
 }
 
 // Webcam Controls
 btnWebcamToggle.addEventListener('click', async () => {
   window.gnmStopLive?.();
+  if (cameraInput) return cameraInput.click();
   if (webcamStream) {
     stopWebcam();
     return;
@@ -219,14 +236,14 @@ function stopWebcam() {
     webcamStream.getTracks().forEach(t => t.stop());
     webcamStream = null;
   }
-  webcamVideo.srcObject = null;
-  webcamPanel.classList.add('hidden');
+  if (webcamVideo) webcamVideo.srcObject = null;
+  webcamPanel?.classList.add('hidden');
   webcamBtnLabel.textContent = 'Camera';
 }
 
 window.addEventListener('gnm-before-live', stopWebcam);
 window.addEventListener('pagehide', stopWebcam);
-btnWebcamCapture.addEventListener('click', () => {
+btnWebcamCapture?.addEventListener('click', () => {
   if (!webcamStream) return;
   const tempCanvas = document.createElement('canvas');
   tempCanvas.width = webcamVideo.videoWidth || 640;
@@ -456,6 +473,7 @@ function selectFace(idx) {
   document.querySelectorAll('.tiles img').forEach(img => img.classList.add('hidden'));
   document.querySelectorAll('.mae-placeholder').forEach(el => el.classList.remove('hidden'));
   maeLossVal.textContent = maeTimeVal.textContent = '—';
+  if (mobile) maeVisibleSub.textContent = '';
   triggerMAE(42);
 }
 
@@ -518,9 +536,15 @@ togglePatchGrid.addEventListener('change', (e) => {
 maeMaskSlider.addEventListener('input', (e) => {
   const pct = parseInt(e.target.value, 10);
   const maskedCount = Math.round((pct / 100) * 49);
-  maeMaskRatioLabel.textContent = `${pct}% (${maskedCount} / 49 patches masked)`;
-  maeVisibleSub.textContent = `Only ${100 - pct}% (${49 - maskedCount} patches) visible`;
+  maeMaskRatioLabel.textContent = mobile ? `Mask ratio · ${pct}%` : `${pct}% (${maskedCount} / 49 patches masked)`;
+  if (!mobile) maeVisibleSub.textContent = `Only ${100 - pct}% (${49 - maskedCount} patches) visible`;
+  else if (!btnRunMae.disabled) updateMaskHint();
 });
+
+function updateMaskHint() {
+  byId('mae-state').textContent = maeMaskSlider.value === maeVisibleSub.dataset.applied
+    ? '' : 'Tap Reconstruct to apply the new ratio.';
+}
 
 btnRunMae.addEventListener('click', () => triggerMAE());
 btnRerollMae.addEventListener('click', () => triggerMAE(Math.floor(Math.random() * 100000)));
@@ -553,7 +577,12 @@ async function triggerMAE(seed = null) {
     }
     const data = await res.json();
     if (request !== reconstructionId) return;
-    byId("mae-state").textContent = `Showing ${Math.round(maskRatio * 100)}% masking`;
+    if (!mobile) byId("mae-state").textContent = `Showing ${Math.round(maskRatio * 100)}% masking`;
+    if (mobile) {
+      maeVisibleSub.dataset.applied = String(Math.round(maskRatio * 100));
+      updateMaskHint();
+      maeVisibleSub.textContent = `${data.num_masked_patches} of ${data.total_patches} patches masked · ${data.num_visible_patches} visible`;
+    }
     updateStatusPills(data.status);
 
     document.querySelectorAll('.mae-placeholder').forEach(el => el.classList.add('hidden'));
@@ -582,7 +611,6 @@ async function triggerMAE(seed = null) {
 
 // Initial status fetch & support ?autorun=1 query param for automated screenshot capture
 refreshStatus().then(() => {
-  const params = new URLSearchParams(window.location.search);
   if (params.get('autorun') === '1') {
     btnSample.click();
   }

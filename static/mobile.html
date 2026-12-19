@@ -1,700 +1,196 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0f19" />
-  <link rel="manifest" href="/static/manifest.json" />
-  <title>FAHR-Face Mobile — Pixel 9 Edition</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body {
-      background-color: #080b12;
-      color: #f1f5f9;
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Google Sans", Roboto, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-      overscroll-behavior-y: none;
-    }
-    .m3-surface {
-      background: #111827;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .m3-card {
-      background: rgba(30, 41, 59, 0.55);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-    }
-    .patch-grid-overlay {
-      background-image:
-        linear-gradient(to right, rgba(255, 255, 255, 0.32) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.32) 1px, transparent 1px);
-      background-size: calc(100% / 7) calc(100% / 7);
-    }
-    input[type="range"] {
-      accent-color: #38bdf8;
-    }
-    /* Pixel 9 frame styling ONLY when previewed on a wide desktop monitor (>= 640px) */
-    @media (min-width: 640px) {
-      body {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 100vh;
-        padding: 16px;
-        background: radial-gradient(circle at top, #1e293b 0%, #080b12 70%);
-      }
-      #mobile-shell {
-        width: 412px;
-        height: 915px;
-        border-radius: 42px;
-        border: 8px solid #1e293b;
-        box-shadow: 0 25px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255,255,255,0.1);
-        overflow: hidden;
-      }
-    }
-  </style>
-</head>
-<body class="select-none">
-
-  <!-- Main Pixel 9 App Shell (412 x 915 logical viewport) -->
-  <div id="mobile-shell" class="w-full max-w-[412px] h-screen flex flex-col bg-[#0b0f19] relative overflow-hidden">
-
-    <!-- Pixel 9 Status Bar / Camera Punch-hole Hint (Desktop preview & Showcase) -->
-    <div class="px-6 pt-2.5 pb-1 flex items-center justify-between text-[11px] font-medium text-slate-400 shrink-0">
-      <span>9:41</span>
-      <div class="w-3 h-3 rounded-full bg-slate-950 border border-slate-800"></div>
-      <div class="flex items-center gap-1.5">
-        <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span id="status-text" class="text-[10px] text-slate-300">CPU Ready</span>
-      </div>
-    </div>
-
-    <!-- Compact Top App Bar -->
-    <header class="px-4 py-2.5 flex items-center justify-between border-b border-slate-800/80 shrink-0">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white text-sm shadow-md shadow-sky-500/20">
-          FF
-        </div>
-        <div>
-          <div class="flex items-center gap-1.5">
-            <h1 class="text-sm font-bold text-white leading-tight">FAHR-Face</h1>
-            <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 font-medium">
-              Pixel 9
-            </span>
-          </div>
-          <p class="text-[10px] text-slate-400 leading-tight">AIM-Harvard · Biological FaceAge</p>
-        </div>
-      </div>
-
-      <!-- Quick Actions: Sample Portrait & Desktop Switch -->
-      <div class="flex items-center gap-1.5">
-        <button id="btn-sample" type="button"
-          class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 active:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-semibold flex items-center gap-1">
-          <span>✨ Sample</span>
-        </button>
-        <a href="/" title="Desktop Studio"
-          class="p-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white text-xs">
-          💻
-        </a>
-      </div>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#090f19">
+    <link rel="manifest" href="/static/manifest.json">
+    <title>FAHR-Face Studio · Mobile</title>
+    <script type="importmap">
+      {"imports":{"three":"/api/gnm/viewer/three.module.min.js"}}
+    </script>
+    <link rel="stylesheet" href="/static/studio.css">
+    <link rel="stylesheet" href="/static/mobile.css">
+  </head>
+  <body class="mobile">
+    <header>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H4v5m12-5h4v5M4 16v5h4m12-5v5h-4M9 10h.1m5.9 0h.1M9 15q3 3 6 0"/></svg>
+      <div class="identity">FAHR-Face Studio<small id="server-status">Web · Connecting…</small></div>
+      <button id="btn-sample">Sample</button>
+      <button id="settings" aria-label="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z"/></svg></button>
     </header>
-
-    <!-- Inline Toast / Loading Indicator -->
-    <div id="loading-bar" class="hidden px-4 py-2 bg-sky-950/90 border-b border-sky-500/30 text-xs text-sky-200 flex items-center justify-center gap-2 shrink-0">
-      <svg class="w-3.5 h-3.5 animate-spin text-sky-400" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-      </svg>
-      <span id="loading-text">Analyzing face with FAHR-Face ViT...</span>
-    </div>
-
-    <div id="error-toast" class="hidden mx-4 mt-2 p-2.5 rounded-xl bg-rose-950/90 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between shrink-0">
-      <span id="error-text"></span>
-      <button type="button" onclick="document.getElementById('error-toast').classList.add('hidden')" class="px-1 font-bold">✕</button>
-    </div>
-
-    <!-- Scrollable Tab Content Area -->
-    <main class="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-3">
-
-      <!-- ================= TAB 1: SCAN & AGE ================= -->
-      <section id="tab-scan" class="flex flex-col gap-3">
-
-        <!-- Camera Selfie & Photo Picker Bar -->
-        <div class="grid grid-cols-2 gap-2.5">
-          <label class="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 active:opacity-90 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-sky-500/15">
-            <input id="camera-input" type="file" accept="image/*" capture="user" class="hidden" />
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-            <span>Take Selfie</span>
-          </label>
-
-          <label class="py-2.5 px-3 rounded-2xl m3-surface active:bg-slate-800 text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer">
-            <input id="gallery-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
-            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            <span>Photo Gallery</span>
-          </label>
-        </div>
-
-        <!-- Alignment Detector Selector Pill Row -->
-        <div class="flex items-center justify-between text-xs px-1">
-          <span class="text-slate-400 text-[11px] font-medium">Alignment Detector:</span>
-          <select id="m-detector-select" class="text-[11px] px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-sky-300 font-medium focus:outline-none">
-            <option value="yunet">OpenCV YuNet (Fast, 230 KB)</option>
-            <option value="retinaface">RetinaFace (Upstream, 118 MB)</option>
+    <dialog id="preferences">
+      <form method="dialog">
+        <h2>Analysis settings</h2>
+        <label>Face detector
+          <select id="detector-select">
+            <option value="yunet">OpenCV YuNet · Fast, 230 KB</option>
+            <option value="retinaface">RetinaFace · Reference, 118 MB</option>
           </select>
-        </div>
-
-        <!-- Portrait Canvas Card -->
-        <div class="m3-surface rounded-2xl p-2.5 flex flex-col">
-          <div class="relative rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center h-[290px]">
-            <canvas id="mobile-canvas" class="max-w-full max-h-[290px] object-contain hidden"></canvas>
-            <div id="mobile-placeholder" class="text-center p-6 text-slate-500 text-xs">
-              Tap <strong>"Take Selfie"</strong>, <strong>"Photo Gallery"</strong>, or <strong>"✨ Sample"</strong> above to analyze a face.
-            </div>
-            <!-- Floating Landmark Toggle Pill -->
-            <label class="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-slate-950/85 border border-slate-700/80 text-[10px] text-slate-300 flex items-center gap-1.5 backdrop-blur-md">
-              <input id="chk-landmarks" type="checkbox" checked class="rounded bg-slate-900 text-sky-500 w-3 h-3" />
-              <span>5-Pt Landmarks</span>
-            </label>
-          </div>
-
-          <!-- Multi-face selector strip (if >1 face) -->
-          <div id="mobile-face-strip" class="hidden mt-2 flex gap-2 overflow-x-auto pb-0.5"></div>
-        </div>
-
-        <!-- Concise Biological FaceAge & ΔAge Card -->
-        <div class="m3-surface rounded-2xl p-3.5 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">FAHR-FaceAge Biomarker</span>
-            <span id="badge-latency" class="text-[10px] px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-400">
-              Ready
-            </span>
-          </div>
-
-          <!-- 3-Column Compact Metrics -->
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="p-2.5 rounded-xl m3-card">
-              <div class="text-[10px] text-slate-400">FaceAge</div>
-              <div id="m-pred-age" class="text-2xl font-extrabold text-sky-400 mt-0.5">—</div>
-              <div class="text-[10px] text-slate-500">years</div>
-            </div>
-
-            <div class="p-2.5 rounded-xl m3-card">
-              <div class="text-[10px] text-slate-400">Actual Age</div>
-              <div class="flex items-center justify-center mt-0.5">
-                <input id="m-chrono-input" aria-label="Actual age" type="number" min="1" max="120" step="any" placeholder="—"
-                  class="w-16 text-center text-xl font-extrabold text-white bg-slate-900/90 border border-slate-700 rounded-lg py-0.5 focus:outline-none focus:border-sky-400" />
-              </div>
-              <div class="text-[10px] text-slate-500">tap to edit</div>
-            </div>
-
-            <div class="p-2.5 rounded-xl m3-card">
-              <div class="text-[10px] text-slate-400">Age Gap (Δ)</div>
-              <div id="m-age-gap" class="text-2xl font-extrabold text-emerald-400 mt-0.5">—</div>
-              <div class="text-[10px] text-slate-500">years</div>
-            </div>
-          </div>
-
-          <p class="text-xs text-slate-400">FaceAge is a model estimate for research use only.</p>
-          <div id="m-gauge" class="hidden">
-            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
-              <span class="text-emerald-400">← Younger (-15y)</span>
-              <span id="m-gap-status" class="text-slate-200 font-medium">Concordant Age</span>
-              <span class="text-amber-400">Older (+15y) →</span>
-            </div>
-            <div class="h-2.5 w-full rounded-full bg-gradient-to-r from-emerald-500/40 via-slate-700 to-rose-500/50 relative overflow-hidden border border-slate-700/80">
-              <div class="absolute top-0 bottom-0 left-1/2 w-0.5 bg-slate-300/60"></div>
-              <div id="m-gap-dot"
-                class="absolute top-0 bottom-0 w-2.5 h-2.5 rounded-full bg-white shadow border-2 border-sky-400 transition-all duration-300"
-                style="left: calc(50% - 5px);"></div>
-            </div>
-          </div>
-
-          <!-- Compact Alignment Telemetry Pill Row -->
-          <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 font-mono">
-            <span id="m-tel-conf">Conf: —</span>
-            <span id="m-tel-tilt">Tilt: —</span>
-            <span id="m-tel-iod">IOD: —</span>
-          </div>
+        </label>
+        <label><input id="already-cropped-input" type="checkbox"> Photo is already cropped and aligned</label>
+        <p>Changes apply to your next analysis. Reanalyzing clears entered ages.</p>
+        <button id="btn-analyze" class="primary" disabled>Reanalyze current photo</button>
+        <h3>Analysis server</h3><p>Photos are sent to this server for analysis. The native Android app runs offline.</p>
+        <div id="status-device">Checking server…</div>
+        <div id="status-age-model"></div>
+        <div id="status-mae-model"></div>
+        <div class="row"><a href="/">Desktop Studio</a><button>Done</button></div>
+      </form>
+    </dialog>
+    <main id="dropzone" data-mode="scan">
+      <div id="error-banner" role="alert" class="hidden"><span id="error-banner-text"></span><button aria-label="Dismiss error" id="dismiss">×</button></div>
+      <div id="loading-banner" role="status" class="hidden"><span id="loading-banner-text"></span></div>
+      <div id="face-selector-container" class="hidden"><strong id="face-count-badge"></strong><div id="face-selector-strip"></div></div>
+      <div class="toolbar row">
+        <h1 id="view-title">Portrait</h1>
+        <label data-panel="scan">Landmarks <input type="checkbox" id="show-landmarks-toggle" checked></label>
+        <label data-panel="heat">7 × 7 grid <input type="checkbox" checked id="toggle-patch-grid"></label>
+        <button id="fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
+      </div>
+      <section class="portrait">
+        <button id="canvas-placeholder" aria-label="Analyze sample portrait">
+          <img src="/static/sample_face.jpg" alt="Sample portrait">
+          <span>Try sample portrait →</span>
+        </button>
+        <canvas data-panel="scan" id="photo-canvas" class="hidden" aria-label="Portrait with detected faces"></canvas>
+        <div class="actions">
+          <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <input id="camera-input" type="file" accept="image/*" capture="user" hidden>
+          <button id="upload" class="primary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 8h.1"/></svg>Gallery</button>
+          <button id="btn-webcam-toggle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg><span id="webcam-btn-label">Camera</span></button>
         </div>
       </section>
-
-      <!-- ================= TAB 2: AI HEATMAP (ViT ATTENTION) ================= -->
-      <section id="tab-heatmap" class="hidden flex flex-col gap-3">
-        <div class="m3-surface rounded-2xl p-4 flex flex-col items-center">
-          <div class="w-full flex items-center justify-between mb-3">
+      <section id="welcome" class="panel">
+        <h2>Explore a portrait</h2>
+        <p id="intro"></p>
+        <p>Gallery and camera photos are sent to the analysis server. JPG, PNG or WebP up to 20 MB.</p>
+      </section>
+      <section data-panel="scan" class="panel">
+        <div class="row">
+          <div><h2>Estimated FaceAge</h2><div class="estimate"><strong id="val-predicted-age"></strong> years</div></div>
+          <label class="age">Actual age<input type="number" id="chrono-age-input" min="1" max="120" step="any" inputmode="decimal" placeholder="Optional"></label>
+        </div>
+        <div class="row">Age difference <strong id="val-age-gap">—</strong></div>
+        <div id="age-gap-gauge-wrapper" class="hidden">
+          <div class="scale"><i id="age-gap-marker"></i></div><div class="row"><small>−15 years</small><small>0</small><small>+15 years</small></div>
+        </div>
+        <p id="val-age-gap-status" role="status"></p>
+        <details id="telemetry-panel">
+          <summary>Research details</summary>
+          <p id="val-face-conf"></p><p id="inference-time-badge"></p><p id="tel-detector-badge"></p>
+          <p>Bounding box <b id="tel-bbox"></b><br>Tilt correction <b id="tel-angle"></b><br>Eye distance <b id="tel-iod"></b></p>
+          <div id="tel-landmarks-grid"></div>
+          <p>FAHR-FaceAge uses an aligned 112 × 112 crop. Mean absolute error on APPA-REAL was 5.1 years across the benchmark.</p>
+          <button id="btn-export-json" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4"/></svg>Export JSON</button>
+        </details>
+      </section>
+      <section data-panel="heat">
+        <div class="map">
+          <div class="heat">
+            <img id="img-aligned-face" alt="Aligned face">
+            <img id="img-attn-heatmap" alt="Attention heatmap" style="opacity:.55">
+            <div id="patch-grid-layer"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <label for="heatmap-opacity-slider" id="heatmap-opacity-label">Heatmap: 55%</label>
+          <input type="range" id="heatmap-opacity-slider" min="0" max="100" value="55">
+          <small>Warmer colors indicate higher attention.</small>
+          <hr><h3>Regional attention</h3>
+          <div id="regional-bars-container"></div>
+          <details><summary>Research details</summary><p>Attention rollout averages 12 heads in each of 12 transformer layers and combines them with residual connections. Each square covers 16 × 16 pixels. The percentages describe the distribution of attention across regions.</p></details>
+        </div>
+      </section>
+      <section data-panel="mae">
+        <div class="tiles">
+          <figure><img id="mae-img-orig" class="hidden" alt="Original"><div class="mae-placeholder">…</div><figcaption>Original</figcaption></figure>
+          <figure><img id="mae-img-masked" class="hidden" alt="Masked input"><div class="mae-placeholder">…</div><figcaption>Masked input</figcaption></figure>
+          <figure><img id="mae-img-composite" class="hidden" alt="Reconstructed"><div class="mae-placeholder">…</div><figcaption>Reconstructed</figcaption></figure>
+          <figure><img id="mae-img-full" class="hidden" alt="Raw prediction"><div class="mae-placeholder">…</div><figcaption>Raw prediction</figcaption></figure>
+        </div>
+        <div class="panel">
+          <label id="mae-mask-ratio-label" for="mae-mask-slider">Mask ratio · 75%</label>
+          <input id="mae-mask-slider" type="range" min="25" max="90" step="5" value="75">
+          <small id="mae-visible-sub"></small>
+          <div class="row">
+            <button id="btn-run-mae" disabled><span id="mae-btn-text">Reconstruct</span></button>
+            <button id="btn-reroll-mae" class="primary" disabled>New random mask</button>
+          </div>
+          <p id="mae-state" role="status"></p>
+          <details><summary>Research details</summary><p>FAHR-Face MAE · fahr_face.pth<br>Pretrained on over 40 million WebFace42M images. The composite keeps visible patches. The raw prediction shows all 49 decoder patches.</p>
+            <p>Pixel MSE <b id="mae-loss-val">—</b><br>Inference time <b id="mae-time-val">—</b></p></details>
+        </div>
+      </section>
+      <section data-panel="mesh">
+        <div id="gnm" hidden>
+          <div class="row mesh-tools">
+            <button id="gnm-landmarks" disabled>729 points</button>
+            <button id="gnm-head" disabled>Build 3D head</button>
+          </div>
+          <small id="gnm-info">First use downloads 33 MB for landmarks or 1.9 GB plus geometry assets to the server.</small>
+          <span id="gnm-face" hidden></span>
+          <p id="gnm-message" role="status"></p>
+          <div id="gnm-results">
+            <div id="gnm-preview" hidden>
+              <video id="gnm-video" muted playsinline style="transform:scaleX(-1)"></video>
+              <p>Live camera · Mirrored preview</p>
+            </div>
+            <div id="gnm-photo" hidden>
+              <canvas id="gnm-overlay" width="800" height="800"></canvas>
+              <label>Point opacity <input id="gnm-alpha" type="range" min="0" max="1" step=".05" value=".9"></label>
+            </div>
+            <div id="gnm-model" hidden>
+              <canvas id="gnm-canvas"></canvas>
+              <div>
+                <label><input id="gnm-wire" type="checkbox"> Wireframe</label>
+                <button id="gnm-reset">Reset view</button>
+                <span>Drag to rotate · Pinch to zoom</span>
+              </div>
+            </div></div>
+          <label id="compare"><input type="checkbox" id="compare-photo"> Show source photo</label>
+          <div id="gnm-attention" hidden>
             <div>
-              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">12L × 12H ViT Attention Rollout</h2>
-              <p class="text-[11px] text-slate-400">Regions driving the CLS age prediction</p>
+              <label><input id="gnm-heat" type="checkbox">3D FAHR attention</label>
+              <label>Opacity
+                <input id="gnm-opacity" type="range" min="0" max="100" value="85" disabled>
+                <output id="gnm-percent" for="gnm-opacity">85%</output>
+              </label>
+              <div>Low
+                <span class="legend" style="background:linear-gradient(90deg,#30123b,#466be3,#1bcfd4,#61fc6c,#d1e834,#fea02f,#e4450a,#7a0403)"></span>
+                High
+              </div>
             </div>
-            <label class="flex items-center gap-1.5 text-xs text-slate-300">
-              <input id="m-chk-grid" type="checkbox" checked class="rounded bg-slate-900 text-sky-500" />
-              <span>7×7 Grid</span>
-            </label>
+            <p id="gnm-heat-note" role="status"></p>
           </div>
-
-          <!-- Large Touch-Friendly 112x112 Aligned Crop + Heatmap -->
-          <div class="relative w-56 h-56 rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 shadow-lg">
-            <img id="m-img-aligned" class="w-full h-full object-cover hidden" alt="Aligned Face" />
-            <img id="m-img-heatmap" class="w-full h-full object-cover absolute inset-0 transition-opacity duration-150 hidden" style="opacity: 0.55;" alt="Attention Heatmap" />
-            <div id="m-grid-layer" class="absolute inset-0 patch-grid-overlay pointer-events-none"></div>
-            <div id="m-attn-empty" class="absolute inset-0 flex items-center justify-center text-xs text-slate-500 p-4 text-center">
-              Scan a face on Tab 1 first
-            </div>
-          </div>
-
-          <!-- Opacity Slider -->
-          <div class="w-full mt-3.5 px-2">
-            <div class="flex justify-between text-xs text-slate-300 mb-1">
-              <span>Aligned Crop (112×112)</span>
-              <span id="m-opacity-val" class="text-sky-400 font-semibold">Heatmap: 55%</span>
-            </div>
-            <input id="m-opacity-slider" type="range" min="0" max="100" value="55" class="w-full h-2 bg-slate-800 rounded-lg" />
-          </div>
-        </div>
-
-        <!-- Anatomical Zone Attribution Card -->
-        <div class="m3-surface rounded-2xl p-4 flex flex-col gap-2.5">
-          <div class="text-xs font-bold uppercase tracking-wider text-slate-300">
-            Anatomical Zone Attribution
-          </div>
-          <div id="m-region-bars" class="flex flex-col gap-2.5">
-            <div class="text-xs text-slate-500">No face analyzed yet.</div>
-          </div>
-          <div class="mt-1 p-2.5 rounded-xl m3-card text-[11px] text-slate-300 leading-relaxed">
-            <strong class="text-sky-300">Attention Rollout:</strong> Aggregates self-attention across all 12 layers × 12 heads (with residual connections) from the <code class="text-sky-200">CLS</code> age token to the 49 facial patches (16×16 px).
-          </div>
-        </div>
-      </section>
-
-      <!-- ================= TAB 3: MAE REBUILD (FOUNDATION MODEL) ================= -->
-      <section id="tab-mae" class="hidden flex flex-col gap-3">
-        <div class="m3-surface rounded-2xl p-3.5 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
+          <div id="gnm-live" hidden>
             <div>
-              <div class="flex items-center gap-1.5">
-                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">MAE Patch Reconstruction</h2>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  fahr_face.pth
-                </span>
-              </div>
-              <p class="text-[11px] text-slate-400">Self-supervised inpainting (WebFace42M)</p>
-            </div>
-            <button id="m-btn-reroll" type="button"
-              class="px-3 py-1.5 rounded-xl bg-indigo-600 active:bg-indigo-500 text-white font-semibold text-xs shadow">
-              Re-Mask
-            </button>
-          </div>
-
-          <!-- Mask Ratio Slider -->
-          <div class="p-2.5 rounded-xl m3-card">
-            <div class="flex justify-between text-xs text-slate-300 mb-1">
-              <span>Mask Ratio</span>
-              <span id="m-mae-ratio-txt" class="text-indigo-300 font-semibold">75% (37/49 patches)</span>
-            </div>
-            <input id="m-mae-slider" type="range" min="25" max="90" step="5" value="75" class="w-full h-2 bg-slate-800 rounded-lg" />
-          </div>
-
-          <!-- 2x2 Crisp Comparison Grid -->
-          <div class="grid grid-cols-2 gap-2.5 text-center">
-            <div class="p-2 rounded-xl m3-card">
-              <div class="aspect-square rounded-lg overflow-hidden bg-slate-950 mb-1.5 flex items-center justify-center">
-                <img id="m-mae-orig" class="w-full h-full object-cover hidden" alt="Original" />
-              </div>
-              <div class="text-[11px] font-semibold text-slate-200">1. Aligned 112×112</div>
-              <div class="text-[10px] text-slate-400">49 patches (7×7)</div>
-            </div>
-
-            <div class="p-2 rounded-xl m3-card">
-              <div class="aspect-square rounded-lg overflow-hidden bg-slate-950 mb-1.5 flex items-center justify-center">
-                <img id="m-mae-masked" class="w-full h-full object-cover hidden" alt="Masked" />
-              </div>
-              <div class="text-[11px] font-semibold text-slate-200">2. Masked Input</div>
-              <div id="m-mae-vis-txt" class="text-[10px] text-slate-400">Only 25% visible</div>
-            </div>
-
-            <div class="p-2 rounded-xl m3-card border border-indigo-500/40">
-              <div class="aspect-square rounded-lg overflow-hidden bg-slate-950 mb-1.5 flex items-center justify-center">
-                <img id="m-mae-comp" class="w-full h-full object-cover hidden" alt="Inpainted" />
-              </div>
-              <div class="text-[11px] font-semibold text-indigo-300">3. MAE Inpainted</div>
-              <div class="text-[10px] text-slate-400">Visible + Rebuilt</div>
-            </div>
-
-            <div class="p-2 rounded-xl m3-card">
-              <div class="aspect-square rounded-lg overflow-hidden bg-slate-950 mb-1.5 flex items-center justify-center">
-                <img id="m-mae-full" class="w-full h-full object-cover hidden" alt="Raw Decoder" />
-              </div>
-              <div class="text-[11px] font-semibold text-slate-200">4. Raw Decoder</div>
-              <div class="text-[10px] text-slate-400">All 49 patches</div>
+              <button id="gnm-start">Start live animation</button>
+              <button id="gnm-center" hidden>Recenter pose</button>
+              <span id="gnm-live-status" role="status">One face · Camera stays in this browser · No recording</span>
             </div>
           </div>
-
-          <div class="flex justify-between text-[11px] text-slate-400 px-1">
-            <span>Pixel MSE Loss: <strong id="m-mae-loss" class="text-indigo-300">—</strong></span>
-            <span>MAE Latency: <strong id="m-mae-time" class="text-slate-200">—</strong></span>
+          <div id="gnm-studio" hidden><details><summary>Expressions and export</summary>
+              <div>
+                <button id="gnm-original">Restore original</button>
+                <button id="gnm-obj">Export OBJ</button>
+                <button id="gnm-glb">Export GLB</button>
+              </div>
+              <div id="gnm-sliders"></div>
+              <p>Blend toward each expression. Above 100% total, sliders share the blend proportionally. Exports capture the current expression in the original view, without texture or rig.</p>
+              <p id="gnm-export-status" role="status"></p></details>
           </div>
         </div>
+        <p id="unavailable">3D tools require the optional GNM setup on the analysis server.</p>
       </section>
-
     </main>
-
-    <!-- Material 3 Bottom 3-Tab Navigation Bar -->
-    <nav class="h-16 border-t border-slate-800/90 bg-slate-950/95 px-3 grid grid-cols-3 gap-2 items-center shrink-0">
-      <button type="button" data-tab="scan" class="nav-tab flex flex-col items-center justify-center py-1 rounded-2xl text-sky-400">
-        <div class="tab-pill px-4 py-1 rounded-full bg-sky-500/20 mb-0.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-          </svg>
-        </div>
-        <span class="text-[11px] font-semibold">Scan & Age</span>
-      </button>
-
-      <button type="button" data-tab="heatmap" class="nav-tab flex flex-col items-center justify-center py-1 rounded-2xl text-slate-400">
-        <div class="tab-pill px-4 py-1 rounded-full mb-0.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-          </svg>
-        </div>
-        <span class="text-[11px] font-semibold">AI Heatmap</span>
-      </button>
-
-      <button type="button" data-tab="mae" class="nav-tab flex flex-col items-center justify-center py-1 rounded-2xl text-slate-400">
-        <div class="tab-pill px-4 py-1 rounded-full mb-0.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
-          </svg>
-        </div>
-        <span class="text-[11px] font-semibold">MAE Rebuild</span>
-      </button>
-    </nav>
-
-  </div>
-
-  <script type="module">
-    import { initializeAges, setAge, ageDifference } from '/static/face-age.js';
-    let currentAnalysis = null;
-    let selectedIdx = 0;
-    let analysisVersion = 0, maeVersion = 0, sourceVersion = 0;
-    const ageInput = document.getElementById('m-chrono-input');
-    let origImageObj = null;
-
-    const tabs = {
-      scan: document.getElementById('tab-scan'),
-      heatmap: document.getElementById('tab-heatmap'),
-      mae: document.getElementById('tab-mae'),
-    };
-
-    function switchTab(tabKey) {
-      Object.entries(tabs).forEach(([k, el]) => {
-        el.classList.toggle('hidden', k !== tabKey);
-      });
-      document.querySelectorAll('.nav-tab').forEach(btn => {
-        const active = btn.dataset.tab === tabKey;
-        btn.className = `nav-tab flex flex-col items-center justify-center py-1 rounded-2xl ${
-          active ? 'text-sky-400' : 'text-slate-400'
-        }`;
-        const pill = btn.querySelector('.tab-pill');
-        pill.className = `tab-pill px-4 py-1 rounded-full mb-0.5 ${
-          active ? 'bg-sky-500/20' : ''
-        }`;
-      });
-    }
-
-    document.querySelectorAll('.nav-tab').forEach(btn => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-
-    function showError(msg) {
-      document.getElementById('error-text').textContent = msg;
-      document.getElementById('error-toast').classList.remove('hidden');
-    }
-
-    async function loadSampleAndAnalyze(initialTab = 'scan') {
-      const source = ++sourceVersion;
-      try {
-        const res = await fetch('/static/sample_face.jpg');
-        const blob = await res.blob();
-        if (source !== sourceVersion) return;
-        await analyzeBlob(new File([blob], 'sample_face.jpg', { type: 'image/jpeg' }), initialTab, true);
-      } catch (e) {
-        if (source === sourceVersion) showError('Failed to load sample: ' + e.message);
-      }
-    }
-
-    document.getElementById('btn-sample').addEventListener('click', () => loadSampleAndAnalyze());
-    document.getElementById('camera-input').addEventListener('change', (e) => {
-      if (e.target.files?.[0]) analyzeBlob(e.target.files[0]);
-    });
-    document.getElementById('gallery-input').addEventListener('change', (e) => {
-      if (e.target.files?.[0]) analyzeBlob(e.target.files[0]);
-    });
-
-    async function analyzeBlob(fileBlob, targetTab = null, sample = false) {
-      ++sourceVersion;
-      const request = ++analysisVersion;
-      document.getElementById('error-toast').classList.add('hidden');
-      document.getElementById('loading-bar').classList.remove('hidden');
-
-      const fd = new FormData();
-      fd.append('file', fileBlob);
-      const mDetector = document.getElementById('m-detector-select');
-      if (mDetector) fd.append('detector_backend', mDetector.value);
-
-      try {
-        const res = await fetch('/api/analyze', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error((await res.json()).detail || 'Analysis error');
-        const data = await res.json();
-        const img = new Image();
-        img.src = data.original_image_b64;
-        await img.decode();
-        if (request !== analysisVersion) return;
-        initializeAges(data.faces, sample);
-        currentAnalysis = data;
-        selectedIdx = 0;
-
-        if (currentAnalysis.status) {
-          document.getElementById('status-text').textContent =
-            `${currentAnalysis.status.device.toUpperCase()} · Models Ready`;
-        }
-
-        origImageObj = img;
-        selectMobileFace(0);
-        if (targetTab) switchTab(targetTab);
-      } catch (e) {
-        if (request === analysisVersion) showError(e.message);
-      } finally {
-        if (request === analysisVersion) document.getElementById('loading-bar').classList.add('hidden');
-      }
-    }
-
-    function drawMobileCanvas() {
-      if (!origImageObj || !currentAnalysis) return;
-      const canvas = document.getElementById('mobile-canvas');
-      document.getElementById('mobile-placeholder').classList.add('hidden');
-      canvas.classList.remove('hidden');
-
-      canvas.width = origImageObj.width;
-      canvas.height = origImageObj.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(origImageObj, 0, 0);
-
-      const scale = Math.max(1, Math.min(origImageObj.width, origImageObj.height) / 360);
-      const showLm = document.getElementById('chk-landmarks').checked;
-
-      (currentAnalysis.faces || []).forEach((f, i) => {
-        const isSel = i === selectedIdx;
-        const [x, y, w, h] = f.bbox;
-        ctx.strokeStyle = isSel ? '#38bdf8' : 'rgba(148,163,184,0.7)';
-        ctx.lineWidth = (isSel ? 4 : 2) * scale;
-        ctx.strokeRect(x, y, w, h);
-
-        const label = `${f.predicted_age.toFixed(1)} yrs`;
-        ctx.font = `bold ${Math.round(14 * scale)}px Inter, sans-serif`;
-        const tw = ctx.measureText(label).width;
-        const pad = 6 * scale;
-        const ph = 22 * scale;
-        const py = Math.max(0, y - ph - 2);
-        ctx.fillStyle = isSel ? '#0284c7' : 'rgba(15,23,42,0.85)';
-        ctx.fillRect(x, py, tw + pad * 2, ph);
-        ctx.fillStyle = '#fff';
-        ctx.fillText(label, x + pad, py + ph * 0.73);
-
-        if (showLm && f.landmarks) {
-          ctx.beginPath();
-          ctx.moveTo(f.landmarks.right_eye[0], f.landmarks.right_eye[1]);
-          ctx.lineTo(f.landmarks.left_eye[0], f.landmarks.left_eye[1]);
-          ctx.strokeStyle = 'rgba(56,189,248,0.85)';
-          ctx.lineWidth = 2 * scale;
-          ctx.stroke();
-
-          [
-            [f.landmarks.right_eye, '#38bdf8'],
-            [f.landmarks.left_eye, '#38bdf8'],
-            [f.landmarks.nose, '#facc15'],
-            [f.landmarks.right_mouth, '#f472b6'],
-            [f.landmarks.left_mouth, '#f472b6'],
-          ].forEach(([pt, col]) => {
-            ctx.beginPath();
-            ctx.arc(pt[0], pt[1], 4 * scale, 0, Math.PI * 2);
-            ctx.fillStyle = col;
-            ctx.fill();
-          });
-        }
-      });
-    }
-
-    document.getElementById('chk-landmarks').addEventListener('change', drawMobileCanvas);
-
-    function selectMobileFace(idx) {
-      const f = currentAnalysis?.faces?.[idx];
-      if (!f) return;
-      selectedIdx = idx;
-      ageInput.value = f.chronological_age ?? '';
-      const strip = document.getElementById('mobile-face-strip');
-      strip.replaceChildren();
-      strip.classList.toggle('hidden', currentAnalysis.faces.length < 2);
-      currentAnalysis.faces.forEach((face, i) => {
-        const button = document.createElement('button');
-        button.textContent = 'Face ' + (i + 1);
-        button.className = 'shrink-0 rounded-lg px-3 py-2 ' + (i === idx ? 'bg-sky-800' : 'bg-slate-800');
-        button.setAttribute('aria-pressed', i === idx);
-        button.onclick = () => selectMobileFace(i);
-        strip.append(button);
-      });
-      for (const id of ['m-mae-orig','m-mae-masked','m-mae-comp','m-mae-full']) {
-        document.getElementById(id).classList.add('hidden');
-      }
-      document.getElementById('m-mae-loss').textContent = '—';
-      document.getElementById('m-mae-time').textContent = '—';
-      runMobileMAE(42);
-      drawMobileCanvas();
-
-      document.getElementById('m-pred-age').textContent = f.predicted_age.toFixed(1);
-      document.getElementById('badge-latency').textContent = `${f.inference_ms} ms (${f.device.toUpperCase()})`;
-      const det = f.detector_backend === 'retinaface' ? 'RetinaFace' : 'YuNet';
-      document.getElementById('m-tel-conf').textContent = `${det} · ${(f.confidence * 100).toFixed(1)}%`;
-      const tilt = f.alignment_angle_deg ?? 0;
-      document.getElementById('m-tel-tilt').textContent = `Tilt: ${tilt >= 0 ? '+' : ''}${tilt.toFixed(2)}°`;
-      document.getElementById('m-tel-iod').textContent = `IOD: ${f.interocular_px ?? '—'}px`;
-
-      updateMobileAgeGap(f.predicted_age);
-
-      // Tab 2 Heatmap
-      document.getElementById('m-attn-empty').classList.add('hidden');
-      const alEl = document.getElementById('m-img-aligned');
-      const hmEl = document.getElementById('m-img-heatmap');
-      alEl.src = f.aligned_face_b64;
-      hmEl.src = f.attention_heatmap_b64;
-      alEl.classList.remove('hidden');
-      hmEl.classList.remove('hidden');
-
-      const bars = document.getElementById('m-region-bars');
-      bars.innerHTML = '';
-      Object.entries(f.regional_attribution || {})
-        .sort((a, b) => b[1] - a[1])
-        .forEach(([zone, pct], i) => {
-          const grad = i === 0 ? 'from-sky-400 to-indigo-500' : 'from-slate-500 to-slate-400';
-          bars.innerHTML += `
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-slate-200 font-medium">${zone}</span>
-                <span class="text-sky-300 font-bold">${pct.toFixed(1)}%</span>
-              </div>
-              <div class="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
-                <div class="h-full rounded-full bg-gradient-to-r ${grad}" style="width:${Math.min(100, pct)}%"></div>
-              </div>
-            </div>
-          `;
-        });
-    }
-
-    function updateMobileAgeGap(predAge) {
-      const actual = parseFloat(document.getElementById('m-chrono-input').value);
-      const gapEl = document.getElementById('m-age-gap');
-      const stEl = document.getElementById('m-gap-status');
-      const dotEl = document.getElementById('m-gap-dot');
-      const valid = ageInput.validity.valid && actual > 0;
-      document.getElementById('m-gauge').classList.toggle('hidden', !valid);
-      gapEl.textContent = '—';
-      if (valid) {
-        const gap = ageDifference(predAge, actual);
-        gapEl.textContent = `${gap > 0 ? '+' : ''}${gap.toFixed(1)}`;
-        const clamped = Math.max(-15, Math.min(15, gap));
-        const pct = 50 + (clamped / 15) * 45;
-        dotEl.style.left = `calc(${pct}% - 5px)`;
-        if (gap <= -2.5) {
-          gapEl.className = 'text-2xl font-extrabold text-emerald-400 mt-0.5';
-          stEl.textContent = 'Below actual age';
-        } else if (gap >= 2.5) {
-          gapEl.className = 'text-2xl font-extrabold text-amber-400 mt-0.5';
-          stEl.textContent = 'Above actual age';
-        } else {
-          gapEl.className = 'text-2xl font-extrabold text-sky-300 mt-0.5';
-          stEl.textContent = 'Similar age';
-        }
-      }
-    }
-
-    document.getElementById('m-chrono-input').addEventListener('input', () => {
-      const f = currentAnalysis?.faces?.[selectedIdx];
-      if (f) {
-        setAge(f, ageInput.valueAsNumber);
-        updateMobileAgeGap(f.predicted_age);
-      }
-    });
-
-    document.getElementById('m-opacity-slider').addEventListener('input', (e) => {
-      const v = parseInt(e.target.value, 10);
-      document.getElementById('m-img-heatmap').style.opacity = (v / 100).toFixed(2);
-      document.getElementById('m-opacity-val').textContent = `Heatmap: ${v}%`;
-    });
-
-    document.getElementById('m-chk-grid').addEventListener('change', (e) => {
-      document.getElementById('m-grid-layer').classList.toggle('hidden', !e.target.checked);
-    });
-
-    document.getElementById('m-mae-slider').addEventListener('input', (e) => {
-      const pct = parseInt(e.target.value, 10);
-      const m = Math.round((pct / 100) * 49);
-      document.getElementById('m-mae-ratio-txt').textContent = `${pct}% (${m}/49 patches)`;
-      document.getElementById('m-mae-vis-txt').textContent = `Only ${100 - pct}% visible`;
-    });
-
-    document.getElementById('m-btn-reroll').addEventListener('click', () => {
-      runMobileMAE(Math.floor(Math.random() * 100000));
-    });
-
-    async function runMobileMAE(seed = null) {
-      const request = ++maeVersion;
-      const f = currentAnalysis?.faces?.[selectedIdx];
-      if (!f) return;
-      const ratio = parseInt(document.getElementById('m-mae-slider').value, 10) / 100.0;
-      try {
-        const res = await fetch('/api/mae', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ aligned_face_b64: f.aligned_face_b64, mask_ratio: ratio, seed }),
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (request !== maeVersion) return;
-        const ids = [
-          ['m-mae-orig', data.original_b64],
-          ['m-mae-masked', data.masked_input_b64],
-          ['m-mae-comp', data.reconstructed_composite_b64],
-          ['m-mae-full', data.reconstructed_full_b64],
-        ];
-        ids.forEach(([id, src]) => {
-          const el = document.getElementById(id);
-          el.src = src;
-          el.classList.remove('hidden');
-        });
-        document.getElementById('m-mae-loss').textContent = data.loss.toFixed(4);
-        document.getElementById('m-mae-time').textContent = `${data.inference_ms} ms`;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    // Auto-load sample if ?autorun=1
-    const params = new URLSearchParams(window.location.search);
-    const initTab = params.get('tab') || 'scan';
-    if (params.get('autorun') === '1') {
-      loadSampleAndAnalyze(initTab);
-    } else if (params.get('tab')) {
-      switchTab(initTab);
-    }
-  </script>
-</body>
+    <footer>FaceAge is a model estimate for research use only.</footer>
+    <nav aria-label="Workspace">
+      <button data-mode="scan" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H4v5m12-5h4v5M4 16v5h4m12-5v5h-4M9 10h.1m5.9 0h.1M9 15q3 3 6 0"/></svg>Analyze</button>
+      <button data-mode="heat" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19V9m6 10V4m6 15v-7m6 7V6"/></svg>Explain</button>
+      <button data-mode="mae" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7"/></svg>Reconstruct</button>
+      <button data-mode="mesh" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>3D Studio</button></nav>
+    <script src="/static/gnm.js"></script>
+    <script type="module" src="/static/studio.js"></script>
+  </body>
 </html>

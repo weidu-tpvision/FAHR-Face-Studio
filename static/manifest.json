@@ -1,10 +1,10 @@
 {
   "name": "FAHR-Face Studio Mobile",
   "short_name": "FAHR-Face",
-  "description": "Biological FaceAge, ViT Attention Rollout & MAE Explorer for Pixel 9",
+  "description": "Analyze portraits, explore attention maps, reconstruct patches and view 3D faces.",
   "start_url": "/mobile",
   "display": "standalone",
-  "background_color": "#0b0f19",
-  "theme_color": "#0b0f19",
+  "background_color": "#090f19",
+  "theme_color": "#090f19",
   "orientation": "portrait"
 }

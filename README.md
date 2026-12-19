@@ -4,24 +4,54 @@
 
 Built on top of [**FAHR-Face**](https://github.com/AIM-Harvard/FAHR-Face) (*Foundation Artificial Intelligence for Health Recognition using Face Photographs*), developed by the **Artificial Intelligence in Medicine (AIM) Program** at Mass General Brigham and Harvard Medical School (*The Lancet Digital Health*, 2026).
 
-### Desktop workspaces
+## Screenshots
+
+The same sample portrait appears in all three interfaces. Desktop and mobile web send photos to the FastAPI server. The native Android app processes them offline on the device.
+
+### Desktop web
+
+![Desktop Analyze shows five facial landmarks and compares a FaceAge estimate of 41 with the sample age of 42](docs/desktop-analyze.jpg)
+
+<details>
+<summary>View Explain, Reconstruct and 3D Studio on desktop</summary>
+
+#### Explain
+
+![Attention heatmap over the aligned face with a breakdown by facial region](docs/desktop-explain.jpg)
+
+#### Reconstruct
+
+![Original portrait, masked input, reconstructed image and raw prediction at 75% masking](docs/desktop-reconstruct.jpg)
+
+#### 3D Studio
+
+![Sample portrait beside a rotated 3D head and the expression controls](docs/desktop-head.jpg)
+
+</details>
 
 Choose **Upload photo**, **Camera** or **Try sample portrait** to start analysis. Switch between **Analyze**, **Explain**, **Reconstruct** and **3D Studio** to explore the selected face. For group photos, select a face in the portrait or the sidebar. Each face has its own optional actual age in **Analyze**. **Export JSON** includes every face and leaves missing ages and differences blank (`null`).
 
 Use **Settings** for the detector, pre-aligned images, model status and the mobile web view. Reanalyzing creates a fresh set of detections and clears entered ages. The sample starts with an illustrative age of 42.
 
-### Mobile Edition (Google Pixel 9)
+### Mobile web
+
+Open [`/mobile`](http://127.0.0.1:8000/mobile) on the server computer or use the server’s LAN address on your phone. Tap **Sample** to try the four workspaces shown here at Pixel 9 screen dimensions.
+
+| Analyze | Explain | Reconstruct | 3D Studio |
+| :---: | :---: | :---: | :---: |
+| ![Mobile web portrait with the age difference gauge](docs/mobile-web-analyze.jpg) | ![Mobile web heatmap and regional attention bars](docs/mobile-web-explain.jpg) | ![Mobile web reconstruction grid and mask ratio slider](docs/mobile-web-reconstruct.jpg) | ![Mobile web overlay of 729 landmarks on the sample portrait](docs/mobile-web-mesh.jpg) |
+
+### Native Android
+
+The Pixel 9 emulator shows the same four workspaces running offline.
+
+| Analyze | Explain | Reconstruct | 3D Studio |
+| :---: | :---: | :---: | :---: |
+| ![Android portrait analysis and age comparison](docs/mobile-pixel9-ui.png) | ![Android attention map and regional distribution](docs/pixel9-explain.png) | ![Android reconstruction with the random mask control](docs/pixel9-reconstruct.png) | ![Android face mesh on the sample portrait](docs/pixel9-gnm.png) |
 
 The native Kotlin and Jetpack Compose app in `./mobile` runs offline. Use **Analyze** to choose a photo, take a selfie or compare each face with an optional age. **Explain** shows attention over the aligned portrait. **Reconstruct** compares the original, masked input, composite and raw prediction. **3D Studio** includes landmarks, a rotatable head, expressions and live animation.
 
 The sample opens automatically. Use **Settings** to switch between RetinaFace and YuNet. Changing detectors runs a fresh analysis. The expand button hides the app header and navigation. Tap restore or use Android Back to return.
-
-<p align="center">
-  <img src="docs/mobile-pixel9-ui.png" alt="Portrait analysis on the Pixel 9 emulator" width="360" />
-  <img src="docs/pixel9-explain.png" alt="Attention map and regional distribution" width="360" />
-  <img src="docs/pixel9-reconstruct.png" alt="Offline reconstruction with a new random mask control" width="360" />
-  <img src="docs/pixel9-gnm.png" alt="GNM Face Mesh with the bundled sample on the Pixel 9 emulator" width="360" />
-</p>
 
 ---
 
@@ -333,8 +363,10 @@ Once the server is running, interactive Swagger documentation is available at `h
 │       ├── StudioViews.kt       # Analyze, Explain and Reconstruct workspaces
 │       └── OnDeviceAiEngine.kt  # 100% Offline On-Device RetinaFace + YuNet + FAHR-FaceAge + MAE via onnxruntime-android
 └── docs/
-    ├── ui-screenshot.png    # Desktop Studio full-interface screenshot
-    └── mobile-pixel9-ui.png # Pixel 9 on-device live screenshot (Tensor G4)
+    ├── desktop-*.jpg        # Desktop web workspaces
+    ├── mobile-web-*.jpg     # Mobile web at 412 × 923 CSS pixels
+    ├── mobile-pixel9-ui.png # Native Android Analyze on the Pixel 9 emulator
+    └── pixel9-*.png         # Other Android workspaces and 3D controls
 ```
 
 ---

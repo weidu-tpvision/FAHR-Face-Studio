@@ -30,71 +30,69 @@ class RetinaFaceOnnxWrapper(nn.Module):
 
     def __init__(self, retina_model: nn.Module) -> None:
         super().__init__()
-        self.model = retina_model
+        from retinaface.commons import postprocess
 
-        # Prior boxes / anchors for 640x640 input
-        min_sizes = [[16, 32], [64, 128], [256, 512]]
-        steps = [8, 16, 32]
-        anchors = []
-        for step, min_size_list in zip(steps, min_sizes):
-            feature_h = 640 // step
-            feature_w = 640 // step
-            for i in range(feature_h):
-                for j in range(feature_w):
-                    for min_size in min_size_list:
-                        s_kx = min_size / 640.0
-                        s_ky = min_size / 640.0
-                        cx = (j + 0.5) * step / 640.0
-                        cy = (i + 0.5) * step / 640.0
-                        anchors.append([cx, cy, s_kx, s_ky])
-        anchors_t = torch.tensor(anchors, dtype=torch.float32)
-        self.register_buffer("priors", anchors_t)  # [16800, 4]
-        self.register_buffer(
-            "bgr_mean",
-            torch.tensor([104.0, 117.0, 123.0], dtype=torch.float32).view(1, 3, 1, 1),
-        )
+        self.model = retina_model
+        anchors_fpn = {
+            32: np.array([[-248.0, -248.0, 263.0, 263.0], [-120.0, -120.0, 135.0, 135.0]], dtype=np.float32),
+            16: np.array([[-56.0, -56.0, 71.0, 71.0], [-24.0, -24.0, 39.0, 39.0]], dtype=np.float32),
+            8: np.array([[-8.0, -8.0, 23.0, 23.0], [0.0, 0.0, 15.0, 15.0]], dtype=np.float32),
+        }
+        all_anchors = []
+        for stride in (32, 16, 8):
+            grid = 640 // stride
+            plane = postprocess.anchors_plane(grid, grid, stride, anchors_fpn[stride])
+            all_anchors.append(plane.reshape(-1, 4).astype(np.float32))
+        anchors = np.concatenate(all_anchors, axis=0)  # [16800, 4]
+        widths = anchors[:, 2:3] - anchors[:, 0:1] + 1.0
+        heights = anchors[:, 3:4] - anchors[:, 1:2] + 1.0
+        ctr_x = anchors[:, 0:1] + 0.5 * (widths - 1.0)
+        ctr_y = anchors[:, 1:2] + 0.5 * (heights - 1.0)
+        self.register_buffer("anchor_w", torch.from_numpy(widths).unsqueeze(0))
+        self.register_buffer("anchor_h", torch.from_numpy(heights).unsqueeze(0))
+        self.register_buffer("anchor_cx", torch.from_numpy(ctr_x).unsqueeze(0))
+        self.register_buffer("anchor_cy", torch.from_numpy(ctr_y).unsqueeze(0))
 
     def forward(self, rgb_input: torch.Tensor):
-        # Convert RGB [0..255] to BGR and subtract mean [104, 117, 123]
-        r = rgb_input[:, 0:1, :, :]
-        g = rgb_input[:, 1:2, :, :]
-        b = rgb_input[:, 2:3, :, :]
-        bgr = torch.cat([b, g, r], dim=1)
-        inp = bgr - self.bgr_mean
+        # retinaface_pth_model expects NHWC RGB float32 in [0..255]
+        nhwc = rgb_input.permute(0, 2, 3, 1)
+        net_out = self.model(nhwc)
 
-        loc, conf, landms = self.model(inp)
-        scores = conf[:, :, 1:2]  # face score
+        scores_list = []
+        bbox_list = []
+        landm_list = []
+        for idx in range(0, 9, 3):
+            cls_prob = net_out[idx][:, :, :, 2:]  # face probability for 2 anchors
+            bbox_pred = net_out[idx + 1]
+            landm_pred = net_out[idx + 2]
+            scores_list.append(cls_prob.reshape(1, -1, 1))
+            bbox_list.append(bbox_pred.reshape(1, -1, 4))
+            landm_list.append(landm_pred.reshape(1, -1, 10))
 
-        p_cx = self.priors[:, 0:1]
-        p_cy = self.priors[:, 1:2]
-        p_w = self.priors[:, 2:3]
-        p_h = self.priors[:, 3:4]
+        scores = torch.cat(scores_list, dim=1)
+        bbox_deltas = torch.cat(bbox_list, dim=1)
+        landm_deltas = torch.cat(landm_list, dim=1)
 
-        # Decode bounding box: loc has variances [0.1, 0.2]
-        pred_cx = p_cx + loc[:, :, 0:1] * 0.1 * p_w
-        pred_cy = p_cy + loc[:, :, 1:2] * 0.1 * p_h
-        pred_w = p_w * torch.exp(loc[:, :, 2:3] * 0.2)
-        pred_h = p_h * torch.exp(loc[:, :, 3:4] * 0.2)
+        pred_cx = bbox_deltas[:, :, 0:1] * self.anchor_w + self.anchor_cx
+        pred_cy = bbox_deltas[:, :, 1:2] * self.anchor_h + self.anchor_cy
+        pred_w = torch.exp(bbox_deltas[:, :, 2:3]) * self.anchor_w
+        pred_h = torch.exp(bbox_deltas[:, :, 3:4]) * self.anchor_h
 
-        x1 = ((pred_cx - pred_w / 2.0) * 640.0).float()
-        y1 = ((pred_cy - pred_h / 2.0) * 640.0).float()
-        bw = (pred_w * 640.0).float()
-        bh = (pred_h * 640.0).float()
+        x1 = torch.clamp(pred_cx - 0.5 * (pred_w - 1.0), 0.0, 639.0)
+        y1 = torch.clamp(pred_cy - 0.5 * (pred_h - 1.0), 0.0, 639.0)
+        x2 = torch.clamp(pred_cx + 0.5 * (pred_w - 1.0), 0.0, 639.0)
+        y2 = torch.clamp(pred_cy + 0.5 * (pred_h - 1.0), 0.0, 639.0)
+        bw = x2 - x1
+        bh = y2 - y1
 
-        # Decode 5 landmarks: landms has variance 0.1
-        rx = ((p_cx + landms[:, :, 0:1] * 0.1 * p_w) * 640.0).float()
-        ry = ((p_cy + landms[:, :, 1:2] * 0.1 * p_h) * 640.0).float()
-        lx = ((p_cx + landms[:, :, 2:3] * 0.1 * p_w) * 640.0).float()
-        ly = ((p_cy + landms[:, :, 3:4] * 0.1 * p_h) * 640.0).float()
-        nx = ((p_cx + landms[:, :, 4:5] * 0.1 * p_w) * 640.0).float()
-        ny = ((p_cy + landms[:, :, 5:6] * 0.1 * p_h) * 640.0).float()
-        rmx = ((p_cx + landms[:, :, 6:7] * 0.1 * p_w) * 640.0).float()
-        rmy = ((p_cy + landms[:, :, 7:8] * 0.1 * p_h) * 640.0).float()
-        lmx = ((p_cx + landms[:, :, 8:9] * 0.1 * p_w) * 640.0).float()
-        lmy = ((p_cy + landms[:, :, 9:10] * 0.1 * p_h) * 640.0).float()
+        decoded_lms = []
+        for k in range(5):
+            lx = landm_deltas[:, :, 2 * k : 2 * k + 1] * self.anchor_w + self.anchor_cx
+            ly = landm_deltas[:, :, 2 * k + 1 : 2 * k + 2] * self.anchor_h + self.anchor_cy
+            decoded_lms.extend([lx, ly])
 
         # Concatenate into (1, 16800, 15)
-        dets = torch.cat([x1, y1, bw, bh, rx, ry, lx, ly, nx, ny, rmx, rmy, lmx, lmy, scores.float()], dim=-1)
+        dets = torch.cat([x1, y1, bw, bh, *decoded_lms, scores], dim=-1).float()
         return dets
 
 

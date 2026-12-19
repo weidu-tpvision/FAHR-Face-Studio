@@ -19,6 +19,7 @@ from gnm_api import router as gnm_router
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 os.makedirs(STATIC_DIR, exist_ok=True)
 
 app = FastAPI(
@@ -30,7 +31,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -67,15 +68,17 @@ def api_status(warmup: bool = False):
 
 
 @app.post("/api/analyze")
-async def api_analyze(
+def api_analyze(
     file: UploadFile = File(...),
     chronological_age: Optional[float] = Form(None),
     already_cropped: bool = Form(False),
     score_threshold: float = Form(0.55),
     detector_backend: str = Form("yunet"),
 ):
+    contents = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded image exceeds 20 MB limit.")
     try:
-        contents = await file.read()
         raw_img = Image.open(io.BytesIO(contents))
         pil_img = ImageOps.exif_transpose(raw_img).convert("RGB")
     except Exception as exc:
@@ -124,7 +127,7 @@ async def api_analyze(
 
 
 @app.post("/api/mae")
-async def api_mae(req: MAERequest):
+def api_mae(req: MAERequest):
     try:
         aligned_pil = decode_base64_image(req.aligned_face_b64)
     except Exception as exc:

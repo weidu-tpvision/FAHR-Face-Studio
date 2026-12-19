@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, Response
 ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT / ".venv-gnm" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 THREE = ROOT / ".gnm-viewer/node_modules/three"
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 router = APIRouter(prefix="/api/gnm")
 busy = threading.Lock()
 
@@ -47,7 +48,10 @@ def infer(mode: Literal["landmarks", "head"], file: UploadFile,
     try:
         with tempfile.TemporaryDirectory() as work:
             source, output = Path(work) / "photo", Path(work) / "result"
-            source.write_bytes(file.file.read())
+            payload = file.file.read(MAX_UPLOAD_BYTES + 1)
+            if len(payload) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "Uploaded image exceeds 20 MB limit.")
+            source.write_bytes(payload)
             env = dict(os.environ, GNM_CACHE_DIR=str(ROOT / ".gnm-cache"))
             job = subprocess.run(
                 [str(PYTHON), str(ROOT / "gnm_worker.py"), mode, str(source),

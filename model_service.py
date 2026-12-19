@@ -69,6 +69,7 @@ class FAHRFaceService:
         self.age_model: Optional[ViTForAgeRegression] = None
         self.mae_model: Optional[ViTMAEForPreTraining] = None
         self._lock = threading.Lock()
+        self._mae_lock = threading.Lock()
         os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
 
     def get_status(self) -> Dict[str, Any]:
@@ -280,19 +281,20 @@ class FAHRFaceService:
         t0 = time.perf_counter()
         model = self.ensure_mae_model()
         clamped_ratio = float(np.clip(mask_ratio, 0.1, 0.9))
-        model.config.mask_ratio = clamped_ratio
-        model.vit.embeddings.config.mask_ratio = clamped_ratio
-
         face_112, pixel_tensor = self.preprocess_aligned_face(aligned_pil)
 
-        with torch.random.fork_rng():
-            if seed is not None:
-                torch.manual_seed(int(seed))
-            with torch.inference_mode():
-                outputs = model(pixel_values=pixel_tensor)
-                recon_norm = model.unpatchify(outputs.logits)
-                mask_patches = outputs.mask.unsqueeze(-1).repeat(1, 1, (16**2) * 3)
-                mask_pixel = model.unpatchify(mask_patches)
+        with self._mae_lock:
+            model.config.mask_ratio = clamped_ratio
+            model.vit.embeddings.config.mask_ratio = clamped_ratio
+
+            with torch.random.fork_rng():
+                if seed is not None:
+                    torch.manual_seed(int(seed))
+                with torch.inference_mode():
+                    outputs = model(pixel_values=pixel_tensor)
+                    recon_norm = model.unpatchify(outputs.logits)
+                    mask_patches = outputs.mask.unsqueeze(-1).repeat(1, 1, (16**2) * 3)
+                    mask_pixel = model.unpatchify(mask_patches)
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
 

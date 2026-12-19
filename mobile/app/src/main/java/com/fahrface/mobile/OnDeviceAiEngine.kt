@@ -142,17 +142,17 @@ object OnDeviceAiEngine {
             if (yunetSession != null && retinafaceSession != null && ageSession != null && maeSession != null) return
             ensureYuNet(context)
             val env = ortEnv!!
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(4)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
             val retinafaceFile = ensureAssetFile(context, RETINAFACE_ASSET)
             val ageFile = ensureAssetFile(context, AGE_ASSET)
             val maeFile = ensureAssetFile(context, MAE_ASSET)
 
-            retinafaceSession = env.createSession(retinafaceFile.absolutePath, opts)
-            ageSession = env.createSession(ageFile.absolutePath, opts)
-            maeSession = env.createSession(maeFile.absolutePath, opts)
+            OrtSession.SessionOptions().use { opts ->
+                opts.setIntraOpNumThreads(4)
+                opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                if (retinafaceSession == null) retinafaceSession = env.createSession(retinafaceFile.absolutePath, opts)
+                if (ageSession == null) ageSession = env.createSession(ageFile.absolutePath, opts)
+                if (maeSession == null) maeSession = env.createSession(maeFile.absolutePath, opts)
+            }
         }
     }
 
@@ -177,7 +177,9 @@ object OnDeviceAiEngine {
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
             else -> return rawBmp
         }
-        return Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
+        val oriented = Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
+        if (oriented !== rawBmp) rawBmp.recycle()
+        return oriented
     }
 
     private data class RawFaceDet(
@@ -460,7 +462,9 @@ object OnDeviceAiEngine {
         // Preserve the actual rounded and clipped crop for normalized FAHR sampling.
         matrix.postTranslate(-x1.toFloat(), -y1.toFloat())
         matrix.postScale(1f / cropW, 1f / cropH)
-        return Bitmap.createBitmap(rotatedBmp, x1, y1, cropW, cropH) to matrix
+        val cropped = Bitmap.createBitmap(rotatedBmp, x1, y1, cropW, cropH)
+        if (cropped !== rotatedBmp) rotatedBmp.recycle()
+        return cropped to matrix
     }
 
     private fun bitmap112ToRgb01Buffer(bmp112: Bitmap): FloatBuffer {
@@ -552,13 +556,20 @@ object OnDeviceAiEngine {
         val origW = origBmp.width
         val origH = origBmp.height
 
+        var actualDetector = "YuNet"
         val rawDets = if (detectorBackend.equals("retinaface", ignoreCase = true)) {
             val rf = detectFacesRetinaFace(origBmp)
-            if (rf.isNotEmpty()) rf else detectFacesYuNet(origBmp)
+            if (rf.isNotEmpty()) {
+                actualDetector = "RetinaFace"
+                rf
+            } else {
+                // RetinaFace found nothing; report the detector that actually produced results.
+                actualDetector = "YuNet (fallback)"
+                detectFacesYuNet(origBmp)
+            }
         } else {
             detectFacesYuNet(origBmp)
         }
-        val actualDetector = if (detectorBackend.equals("retinaface", ignoreCase = true)) "RetinaFace" else "YuNet"
         val facesList = mutableListOf<FaceAnalysis>()
         cachedAlignedBitmaps.clear()
 

@@ -45,6 +45,13 @@ def ensure_yunet_model() -> str:
     return YUNET_PATH
 
 
+def ensure_retinaface_model() -> Any:
+    """Build and return the upstream PyTorch RetinaFace ResNet50 model with cached weights."""
+    from retinaface.model import retinaface_pth_model
+
+    return retinaface_pth_model.build_model()
+
+
 def _get_detector(input_size: Tuple[int, int], score_threshold: float) -> Any:
     global _cached_detector
     model_path = ensure_yunet_model()

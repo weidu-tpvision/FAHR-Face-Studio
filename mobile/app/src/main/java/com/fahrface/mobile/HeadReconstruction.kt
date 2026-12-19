@@ -10,12 +10,29 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import kotlin.math.*
 
+// Binary asset order matches expression_targets() in gnm_expressions.py.
+internal val expressionNames = listOf("Smile", "Surprise", "Pucker", "Frown", "Left wink", "Right wink")
+
 internal data class FittedHead(
     val vertices: FloatArray,
     val triangles: ShortArray,
     val meanErrorPx: Double,
-    val rigidErrorPx: Double
-)
+    val rigidErrorPx: Double,
+    private val offsets: Array<FloatArray>
+) {
+    fun blend(weights: FloatArray): FloatArray {
+        require(weights.size == offsets.size && weights.all { it in 0f..1f })
+        val result = vertices.copyOf()
+        val scale = weights.sum().coerceAtLeast(1f)
+        for (i in weights.indices) {
+            if (weights[i] == 0f) continue
+            val fraction = weights[i] / scale
+            val delta = offsets[i]
+            for (j in result.indices) result[j] += fraction * delta[j]
+        }
+        return result
+    }
+}
 
 /** Fits the bundled Google GNM v4 basis to the original Edge XXS crop coordinates.
  * Pose is a nuisance parameter. The viewer receives the fitted head in canonical space.
@@ -133,17 +150,26 @@ internal object HeadReconstruction {
             }
         }
         check(error < 25.0) { "Poor landmark fit. Try a clear, front-facing portrait." }
+        data.position(data.position() + template.size * MODES * 2)
+        val targets = data.asFloatBuffer()
+        check(targets.remaining() == template.size * expressionNames.size)
+        val offsets = Array(expressionNames.size) { FloatArray(template.size).also { targets.get(it) } }
         val block = ShortArray(MODES * 3)
         for (i in 0 until VERTICES) {
             if (i % 512 == 0) ensureActive()
             basis.get(block)
             for (axis in 0..2) {
                 var displacement = 0.0
-                for (j in coeff.indices) displacement += coeff[j]*block[3*j+axis]
+                for (j in 0 until 48) displacement += coeff[j]*block[3*j+axis]
+                // Replace only the expression fitted from the photo, retaining its identity.
+                val identity = displacement
+                for (j in 48 until MODES) displacement += coeff[j]*block[3*j+axis]
+                val expression = ((displacement - identity) * 1e-6).toFloat()
+                for (delta in offsets) delta[3*i+axis] -= expression
                 template[3*i+axis] += (displacement * 1e-6).toFloat()
             }
         }
-        FittedHead(template, triangles, error, rigidError)
+        FittedHead(template, triangles, error, rigidError, offsets)
     }
 
     // In-place Cholesky solve using the lower triangle of the regularized normal matrix.

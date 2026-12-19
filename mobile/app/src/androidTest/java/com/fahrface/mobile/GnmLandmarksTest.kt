@@ -51,6 +51,44 @@ class GnmLandmarksTest {
         android.util.Log.i("GNMFit", "Mean residual in pixels: rigid=${head.rigidErrorPx}, fitted=${head.meanErrorPx}")
         assertTrue(head.meanErrorPx < head.rigidErrorPx)
         assertTrue(head.meanErrorPx < 10)
+        val weights = FloatArray(expressionNames.size)
+        assertTrue(head.vertices.contentEquals(head.blend(weights)))
+        val targets = weights.indices.map { index ->
+            val target = head.blend(weights.copyOf().apply { this[index] = 1f })
+            assertTrue(target.all { it.isFinite() })
+            assertTrue(target.indices.any { kotlin.math.abs(target[it] - head.vertices[it]) > .001f })
+            target
+        }
+        weights[0] = 1f
+        weights[1] = 1f
+        val mixed = head.blend(weights)
+        assertTrue(mixed.indices.all {
+            kotlin.math.abs(mixed[it] - (targets[0][it] + targets[1][it]) / 2) < 1e-6f
+        })
+        for (format in MeshFormat.entries) {
+            val file = java.io.File(context.cacheDir, "expression.${format.name.lowercase()}")
+            file.outputStream().use { format.write(head, weights, it) }
+            if (format == MeshFormat.OBJ) {
+                file.bufferedReader().use {
+                    for (i in mixed.indices step 3) {
+                        assertEquals("v ${mixed[i]} ${mixed[i+1]} ${mixed[i+2]}", it.readLine())
+                    }
+                }
+            } else {
+                val bytes = java.nio.ByteBuffer.wrap(file.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                assertEquals(bytes.capacity(), bytes.getInt(8))
+                bytes.position(28 + bytes.getInt(12))
+                val positions = FloatArray(mixed.size)
+                bytes.asFloatBuffer().get(positions)
+                assertArrayEquals(mixed, positions, 0f)
+            }
+            file.inputStream().use {
+                val header = ByteArray(4)
+                assertEquals(4, it.read(header))
+                if (format == MeshFormat.GLB) assertEquals("glTF", String(header))
+                else assertTrue(String(header).startsWith("v "))
+            }
+        }
         // A different landmark shape must produce a different canonical head.
         val wide = mesh.points.copyOf()
         for (i in wide.indices step 2) wide[i] = 224f + 1.10f * (wide[i] - 224f)

@@ -12,7 +12,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -20,7 +23,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.sqrt
 
 @Composable
 internal fun HeadViewer(head: FittedHead) {
@@ -37,17 +39,27 @@ internal fun HeadViewer(head: FittedHead) {
         onPauseOrDispose { surface.onPause() }
     }
     var wire by remember(head) { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f)
-        .semantics { contentDescription = "Interactive 3D head" }
-        .pointerInput(surface) {
-            detectTransformGestures { _, pan, zoom, _ ->
-                renderer.yaw += pan.x * 180f / size.width
-                renderer.pitch = (renderer.pitch + pan.y * 180f / size.height).coerceIn(-85f,85f)
-                renderer.zoom = (renderer.zoom * zoom).coerceIn(0.65f, 4f)
-                surface.requestRender()
-            }
-        }) {
-        AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize())
+    var editing by remember(head) { mutableStateOf(false) }
+    var weights by remember(head) { mutableStateOf(renderer.weights) }
+    fun update(next: FloatArray) {
+        weights = next
+        renderer.weights = next
+        surface.requestRender()
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.widthIn(max = if (editing) 222.dp else Dp.Infinity)
+            .fillMaxWidth().aspectRatio(1f)
+            .semantics { contentDescription = "Interactive 3D head" }
+            .pointerInput(surface) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    renderer.yaw += pan.x * 180f / size.width
+                    renderer.pitch = (renderer.pitch + pan.y * 180f / size.height).coerceIn(-85f,85f)
+                    renderer.zoom = (renderer.zoom * zoom).coerceIn(0.65f, 4f)
+                    surface.requestRender()
+                }
+            }) {
+            key(surface) { AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize()) }
+        }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Wireframe", fontSize = 14.sp)
@@ -58,6 +70,7 @@ internal fun HeadViewer(head: FittedHead) {
             surface.requestRender()
         })
         Spacer(Modifier.weight(1f))
+        TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Expressions") }
         TextButton(onClick = {
             renderer.yaw = 0f
             renderer.pitch = 0f
@@ -65,6 +78,21 @@ internal fun HeadViewer(head: FittedHead) {
             surface.requestRender()
         }) { Text("Reset view") }
     }
+    if (editing) {
+        Column {
+            expressionNames.forEachIndexed { index, label ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.width(88.dp), fontSize = 14.sp)
+                    Slider(weights[index], { value -> update(weights.copyOf().apply { this[index] = value }) },
+                        Modifier.weight(1f).semantics { contentDescription = label })
+                    Text("${(weights[index] * 100).roundToInt()}%", Modifier.width(46.dp),
+                        fontSize = 14.sp, textAlign = TextAlign.End)
+                }
+            }
+            TextButton(onClick = { update(FloatArray(weights.size)) }) { Text("Reset expressions") }
+        }
+    }
+    MeshExportButtons(head, weights)
     Text("Drag to rotate · Pinch to zoom", color = Color(0xFF67E8F9), fontSize = 14.sp)
     Text("17,821 vertices · 35,324 triangles · Offline", fontSize = 12.sp)
     Text("Estimated from one photo. Depth and hidden features are inferred.",
@@ -84,33 +112,25 @@ private class HeadRenderer(private val head: FittedHead) : GLSurfaceView.Rendere
     private val triangles = direct(head.triangles.size * 2).asShortBuffer()
     private val edges = direct(head.triangles.size * 4).asShortBuffer()
 
+    @Volatile var weights = FloatArray(expressionNames.size)
+    private var rendered: FloatArray? = null
+
     init {
-        val p = head.vertices
         val t = head.triangles
-        positions.put(p).rewind()
         triangles.put(t).rewind()
-        // Area-weighted vertex normals preserve the silhouette and small facial details.
-        val n = FloatArray(p.size)
         for (i in t.indices step 3) {
-            val a = t[i]*3
-            val b = t[i+1]*3
-            val c = t[i+2]*3
-            val ux = p[b]-p[a]; val uy = p[b+1]-p[a+1]; val uz = p[b+2]-p[a+2]
-            val vx = p[c]-p[a]; val vy = p[c+1]-p[a+1]; val vz = p[c+2]-p[a+2]
-            for (j in 0..2) {
-                val k = 3*t[i+j]
-                n[k] += uy*vz-uz*vy
-                n[k+1] += uz*vx-ux*vz
-                n[k+2] += ux*vy-uy*vx
-                edges.put(t[i+j]).put(t[i+(j+1)%3])
-            }
+            for (j in 0..2) edges.put(t[i+j]).put(t[i+(j+1)%3])
         }
         edges.rewind()
-        for (i in n.indices step 3) {
-            val len = sqrt(n[i]*n[i]+n[i+1]*n[i+1]+n[i+2]*n[i+2]).coerceAtLeast(1e-12f)
-            normals.put(n[i]/len).put(n[i+1]/len).put(n[i+2]/len)
-        }
-        normals.rewind()
+    }
+
+    private fun updateMesh() {
+        val current = weights
+        if (rendered === current) return
+        val p = head.blend(current)
+        positions.put(p).rewind()
+        normals.put(vertexNormals(p, head.triangles)).rewind()
+        rendered = current
     }
 
     override fun onSurfaceCreated(gl: GL10, config: EGLConfig) = with(gl) {
@@ -133,6 +153,7 @@ private class HeadRenderer(private val head: FittedHead) : GLSurfaceView.Rendere
     }
 
     override fun onDrawFrame(gl: GL10) = with(gl) {
+        updateMesh()
         glClear(GL10.GL_COLOR_BUFFER_BIT or GL10.GL_DEPTH_BUFFER_BIT)
         glMatrixMode(GL10.GL_PROJECTION)
         glLoadIdentity()

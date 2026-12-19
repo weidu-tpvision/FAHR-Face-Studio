@@ -7,6 +7,8 @@ from urllib.request import urlopen
 
 import numpy as np
 
+from gnm_expressions import expression_targets
+
 ROOT = Path(__file__).resolve().parent
 DEST = ROOT / "mobile/app/src/main/assets/gnm_edge_xxs.tflite"
 CACHE = ROOT / ".gnm-cache/prediction/v4_0/landmarks/head/edge_xxs/model.tflite"
@@ -43,6 +45,9 @@ def build_head():
     assert vertices.shape == (17821, 3) and faces.shape == (35324, 3)
     assert indices.shape == (729,) and max(indices) < len(vertices)
     assert np.abs(modes).max() < 0.032767
+    coefficients = np.stack([values for _, values in expression_targets()])
+    targets = coefficients @ expression.reshape(len(expression), -1)
+    assert targets.shape == (6, vertices.size) and np.isfinite(targets).all()
     dest = DEST.with_name("gnm_head_v4.bin")
     with dest.open("wb") as out:
         out.write(struct.pack("<4s4I", b"GNM4", len(vertices), len(faces), len(indices), len(modes)))
@@ -51,6 +56,7 @@ def build_head():
         vertices.tofile(out)
         # Interleave basis vectors by vertex, signed micrometres.
         np.rint(modes.transpose(1, 0, 2) * 1e6).astype("<i2").tofile(out)
+        targets.astype("<f4").tofile(out)
     print(f"Built {dest.name} ({dest.stat().st_size:,} bytes)")
 
 

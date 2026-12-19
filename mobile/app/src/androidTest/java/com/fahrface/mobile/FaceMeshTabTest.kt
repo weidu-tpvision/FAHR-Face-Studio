@@ -64,6 +64,25 @@ class FaceMeshTabTest {
                 automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+        openTab("Expressions")
+        val smile = ui.onNodeWithContentDescription("Smile")
+        smile.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        ui.onNodeWithText("100%").assertExists()
+        if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
+            ui.onNodeWithText("Reset view").performClick()
+            ui.onNodeWithText("Export OBJ").performScrollTo()
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.waitForIdle(500, 5000)
+            ui.activity.openFileOutput("expression-test.png", 0).use {
+                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        ui.onNodeWithText("Export OBJ").assertIsEnabled()
+        ui.onNodeWithText("Export GLB").assertIsEnabled()
+        ui.onNodeWithText("Reset expressions").performScrollTo().performClick()
+        ui.onNodeWithText("100%").assertDoesNotExist()
+        ui.onNodeWithText("Done").performScrollTo().performClick()
+        ui.onNodeWithText("729 points").performScrollTo()
         openTab("729 points")
         ui.onNodeWithText("729 landmarks").assertExists()
 

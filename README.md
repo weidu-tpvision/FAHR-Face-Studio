@@ -52,7 +52,7 @@ While the upstream research repository provides batch CLI scripts requiring a le
 ## Optional desktop face mesh and 3D head
 
 The desktop page can run [Google GNM Prediction](https://github.com/google/GNM/tree/main/gnm/prediction)
-on the selected face. The base app and mobile clients have no GNM dependency.
+on the selected face. The base desktop app works without GNM. The native Android build also uses this Python environment to prepare its bundled assets.
 With Git, uv and npm installed, run these once from the repository root in PowerShell.
 
 ```powershell
@@ -226,6 +226,14 @@ Select **Face Mesh → 3D Head** after analyzing a photo. Drag to rotate, pinch 
 
 Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns an untextured mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
 
+### Expressions and offline export
+
+<img src="docs/pixel9-expressions.png" alt="Six expression sliders and local mesh export in the Pixel 9 emulator" width="360" />
+
+In **3D Head**, tap **Expressions** and blend Smile, Surprise, Pucker, Frown, Left wink and Right wink. The preview updates as you drag. Combined values above 100% are scaled proportionally. **Reset expressions** restores the expression from the photo. **Done** enlarges the preview and keeps the blend until you leave the viewer.
+
+Tap **Export OBJ** or **Export GLB** and choose a local folder such as Downloads. Both files store the current static mesh and vertex normals in metres, facing forward with Y up. Rotation, zoom and wireframe affect only the preview. Exports contain no photo, texture, animation or rig. The app requests local destinations only and needs no network or storage permission.
+
 ### Live front camera
 
 Open **Face Mesh → Start live tracking** and grant camera access. The mirrored preview follows one face at a time. When multiple people are visible, the largest detected face drives the overlay. Adjust **Point opacity** to compare the preview with and without landmarks. The rate shown is the number of frames analyzed per second.
@@ -240,9 +248,9 @@ This script wraps the PyTorch models with baked-in ImageNet normalization, 12-la
 
 ### 2. Prepare GNM and install the standalone APK
 
-Run the setup script with Python and NumPy on the build computer. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates a 9.4 MB head asset containing the template, triangle indices, landmark correspondences and selected deformation components quantized to signed micrometres. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
+On the build computer, use the two uv commands under [Optional desktop face mesh and 3D head](#optional-desktop-face-mesh-and-3d-head) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates a 10.7 MB head asset containing the template, triangle indices, landmark correspondences, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
 ```powershell
-.\.venv\Scripts\python.exe setup_gnm_android.py
+.\.venv-gnm\Scripts\python.exe setup_gnm_android.py
 cd mobile
 .\gradlew assembleDebug
 

@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 
-internal data class GnmMesh(val crop: ImageBitmap, val points: FloatArray, val elapsedMs: Long)
+internal data class GnmMesh(val crop: ImageBitmap, val points: FloatArray, val elapsedMs: Long, val cropToImage: Matrix)
 
 internal object GnmLandmarks {
     const val SIZE = 448
@@ -29,6 +29,7 @@ internal object GnmLandmarks {
     // One instance per analysis thread. Still images use a short-lived session.
     class Session(context: Context) : java.io.Closeable {
         private val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val cropToImage = Matrix()
         private val canvas = Canvas(bitmap)
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val pixels = IntArray(SIZE * SIZE)
@@ -58,6 +59,7 @@ internal object GnmLandmarks {
                 setScale(scale, scale)
                 postTranslate(0.5f - (left + 0.5f) * scale, 0.5f - (top + 0.5f) * scale)
             }
+            if (!originalCoordinates) check(matrix.invert(cropToImage))
             canvas.drawColor(android.graphics.Color.BLACK)
             canvas.drawBitmap(image, matrix, paint)
             bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
@@ -93,7 +95,7 @@ internal object GnmLandmarks {
                 val start = SystemClock.elapsedRealtime()
                 Session(context).use { session ->
                     val points = session.predict(image.asAndroidBitmap(), box, originalCoordinates = false)
-                    GnmMesh(session.crop(), points, SystemClock.elapsedRealtime() - start)
+                    GnmMesh(session.crop(), points, SystemClock.elapsedRealtime() - start, session.cropToImage)
                 }
             }
         }

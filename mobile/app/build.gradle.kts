@@ -44,7 +44,7 @@ val verifyGnmAsset by tasks.registering {
         check(model.asFile.length() == 33_359_088L) {
             "Missing or incomplete Edge XXS model. Run python setup_gnm_android.py from the repository root."
         }
-        check(head.asFile.length() == 10_692_170L) {
+        check(head.asFile.length() == 10_709_991L) {
             "Missing GNM Head basis. Run python setup_gnm_android.py from the repository root."
         }
     }

@@ -35,6 +35,19 @@ class GnmLandmarksTest {
         }
     }
 
+    @Test fun attentionRejectsHiddenMaskedAndOutOfCropSamples() {
+        val map = android.graphics.Bitmap.createBitmap(10, 10, android.graphics.Bitmap.Config.ARGB_8888)
+        map.eraseColor(android.graphics.Color.RED)
+        map.setPixel(3, 3, android.graphics.Color.GREEN)
+        val projection = HeadProjection(
+            floatArrayOf(0f,0f, 9f,0f, 0f,9f, 3f,3f, 3f,3f, 10f,2f, 7f,7f, -1f,0f),
+            floatArrayOf(1f,1f,1f, 1.1f,.9f,.9f,.9f,.9f),
+            byteArrayOf(0,0,0, 1,1,1,0,1))
+        val crop = android.graphics.Matrix().apply { setScale(.1f, .1f) }
+        val colors = projection.sample(shortArrayOf(0,1,2), android.graphics.Matrix(), crop, 20, 20, map)
+        assertArrayEquals(intArrayOf(0,0,0, 0,android.graphics.Color.GREEN,0,0,0), colors)
+    }
+
     @Test fun motionSeparatesPoseFromExpressionsAndRecenters() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val image = context.assets.open("sample_face.jpg").use { BitmapFactory.decodeStream(it) }
@@ -105,6 +118,21 @@ class GnmLandmarksTest {
         android.util.Log.i("GNMFit", "Mean residual in pixels: rigid=${head.rigidErrorPx}, fitted=${head.meanErrorPx}")
         assertTrue(head.meanErrorPx < head.rigidErrorPx)
         assertTrue(head.meanErrorPx < 10)
+        val projected = head.projection.xy
+        val error = head.landmarkIds.indices.map { i ->
+            val j = 2 * head.landmarkIds[i]
+            kotlin.math.hypot(projected[j]-mesh.points[2*i], projected[j+1]-mesh.points[2*i+1])
+        }.average()
+        assertEquals(head.meanErrorPx, error, .001)
+        val (_, transform) = OnDeviceAiEngine.alignAndCropFace(image, intArrayOf(281,215,446,563),
+            400f to 400f, 600f to 440f)
+        val eyes = floatArrayOf(400f,400f,600f,440f)
+        transform.mapPoints(eyes)
+        assertEquals(eyes[1], eyes[3], 1e-5f)
+        val mapped = head.projection.sample(head.triangles, mesh.cropToImage, transform,
+            image.width, image.height, image)
+        assertTrue(mapped.count { it != 0 } in 1000..15000)
+        assertSame(head.projection, head.neutral().projection)
         val weights = FloatArray(expressionNames.size)
         assertTrue(head.vertices.contentEquals(head.blend(weights)))
         val targets = weights.indices.map { index ->

@@ -19,6 +19,7 @@ internal data class FittedHead(
     val meanErrorPx: Double,
     val rigidErrorPx: Double,
     val landmarkIds: IntArray,
+    val projection: HeadProjection,
     private val photographedExpression: FloatArray,
     private val offsets: Array<FloatArray>
 ) {
@@ -163,8 +164,11 @@ internal object HeadReconstruction {
         }
         check(error < 25.0) { "Poor landmark fit. Try a clear, front-facing portrait." }
         data.position(data.position() + template.size * MODES * 2)
+        val mask = ByteArray(VERTICES)
+        check(data.remaining() == template.size * expressionNames.size * 4 + mask.size)
         val targets = data.asFloatBuffer()
-        check(targets.remaining() == template.size * expressionNames.size)
+        data.position(data.limit() - mask.size)
+        data.get(mask)
         val offsets = Array(expressionNames.size) { FloatArray(template.size).also { targets.get(it) } }
         val photographed = FloatArray(template.size)
         val block = ShortArray(MODES * 3)
@@ -183,7 +187,21 @@ internal object HeadReconstruction {
                 template[3*i+axis] += (displacement * 1e-6).toFloat()
             }
         }
-        FittedHead(template, triangles, error, rigidError, ids, photographed, offsets)
+        // Keep the original camera projection fixed across expressions and live motion.
+        val xy = FloatArray(2 * VERTICES)
+        val depths = FloatArray(VERTICES)
+        val r = rotation
+        for (i in depths.indices) {
+            val x = template[3*i].toDouble()
+            val y = template[3*i+1] - 0.27
+            val z = template[3*i+2] - 0.12
+            val depth = distance - (r[2]*x + r[6]*y + r[10]*z)
+            depths[i] = depth.toFloat()
+            xy[2*i] = (224 + FOCAL*(r[0]*x + r[4]*y + r[8]*z + tx)/depth).toFloat()
+            xy[2*i+1] = (224 - FOCAL*(r[1]*x + r[5]*y + r[9]*z + ty)/depth).toFloat()
+        }
+        FittedHead(template, triangles, error, rigidError, ids,
+            HeadProjection(xy, depths, mask), photographed, offsets)
     }
 
     // In-place Cholesky solve using the lower triangle of the regularized normal matrix.

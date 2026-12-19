@@ -48,6 +48,14 @@ def build_head():
     coefficients = np.stack([values for _, values in expression_targets()])
     targets = coefficients @ expression.reshape(len(expression), -1)
     assert targets.shape == (6, vertices.size) and np.isfinite(targets).all()
+    # Same facial surface groups as the desktop viewer. Other geometry still occludes.
+    from gnm.shape import gnm_numpy
+    geometry = gnm_numpy.GNM.from_custom_file(str(model))
+    regions = [name for name in geometry.vertex_group_names if name.endswith("_region")]
+    surface = geometry.vertex_group_indices(*regions, "eye_exteriors", "upper_lip", "lower_lip")
+    mask = np.zeros(len(vertices), dtype=np.uint8)
+    mask[np.asarray(surface)] = 1
+    assert 0 < mask.sum() < len(vertices)
     dest = DEST.with_name("gnm_head_v4.bin")
     with dest.open("wb") as out:
         out.write(struct.pack("<4s4I", b"GNM4", len(vertices), len(faces), len(indices), len(modes)))
@@ -57,6 +65,7 @@ def build_head():
         # Interleave basis vectors by vertex, signed micrometres.
         np.rint(modes.transpose(1, 0, 2) * 1e6).astype("<i2").tofile(out)
         targets.astype("<f4").tofile(out)
+        mask.tofile(out)
     print(f"Built {dest.name} ({dest.stat().st_size:,} bytes)")
 
 

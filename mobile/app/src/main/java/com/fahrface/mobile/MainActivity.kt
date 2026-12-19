@@ -1,5 +1,9 @@
 package com.fahrface.mobile
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -513,7 +517,15 @@ private fun FaceMeshTab(
     if (showHead) {
         val fitted = head
         if (fitted != null) {
-            HeadViewer(fitted, animating) { animating = false }
+            var samples by remember(fitted, face) { mutableStateOf<IntArray?>(null) }
+            LaunchedEffect(fitted, face) {
+                val map = face.heatmapBitmap ?: return@LaunchedEffect
+                samples = withContext(Dispatchers.Default) {
+                    fitted.projection.sample(fitted.triangles, mesh.cropToImage, face.imageToCrop,
+                        image.width, image.height, map.asAndroidBitmap())
+                }
+            }
+            HeadViewer(fitted, animating, samples) { animating = false }
         } else {
             LaunchedEffect(mesh) {
                 fitError = null

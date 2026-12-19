@@ -54,6 +54,7 @@ data class FaceAnalysis(
     val device: String,
     val regionalAttribution: List<Pair<String, Float>>,
     val alignedBitmap: ImageBitmap?,
+    val imageToCrop: Matrix,
     val heatmapBitmap: ImageBitmap?
 )
 
@@ -400,12 +401,12 @@ object OnDeviceAiEngine {
         return kept.sortedByDescending { it.w * it.h }
     }
 
-    private fun alignAndCropFace(
+    internal fun alignAndCropFace(
         srcBmp: Bitmap,
         bbox: IntArray,
         rightEyeIn: Pair<Float, Float>,
         leftEyeIn: Pair<Float, Float>
-    ): Bitmap {
+    ): Pair<Bitmap, Matrix> {
         val w = srcBmp.width
         val h = srcBmp.height
         val x = bbox[0]
@@ -456,7 +457,10 @@ object OnDeviceAiEngine {
         }
         val cropW = (x2 - x1).coerceAtLeast(1)
         val cropH = (y2 - y1).coerceAtLeast(1)
-        return Bitmap.createBitmap(rotatedBmp, x1, y1, cropW, cropH)
+        // Preserve the actual rounded and clipped crop for normalized FAHR sampling.
+        matrix.postTranslate(-x1.toFloat(), -y1.toFloat())
+        matrix.postScale(1f / cropW, 1f / cropH)
+        return Bitmap.createBitmap(rotatedBmp, x1, y1, cropW, cropH) to matrix
     }
 
     private fun bitmap112ToRgb01Buffer(bmp112: Bitmap): FloatBuffer {
@@ -570,7 +574,7 @@ object OnDeviceAiEngine {
                 if (bw < 16 || bh < 16) continue
 
                 val bbox = intArrayOf(x, y, bw, bh)
-                val alignedCrop = alignAndCropFace(origBmp, bbox, det.rightEye, det.leftEye)
+                val (alignedCrop, imageToCrop) = alignAndCropFace(origBmp, bbox, det.rightEye, det.leftEye)
                 val aligned112 = Bitmap.createScaledBitmap(alignedCrop, 112, 112, true)
                 cachedAlignedBitmaps[idx] = aligned112
 
@@ -620,6 +624,7 @@ object OnDeviceAiEngine {
                         inferenceMs = elapsedMs,
                         device = "Pixel 9 On-Device",
                         regionalAttribution = computeRegionalAttribution(grid7x7),
+                        imageToCrop = imageToCrop,
                         alignedBitmap = aligned224.asImageBitmap(),
                         heatmapBitmap = heatmap224.asImageBitmap()
                     )
@@ -652,6 +657,7 @@ object OnDeviceAiEngine {
                     alignmentAngleDeg = 0.0f,
                     interocularPx = null,
                     detectorBackend = "Fallback (Pre-Cropped)",
+                    imageToCrop = Matrix().apply { setScale(1f / origW, 1f / origH) },
                     landmarks = null,
                     predictedAge = (predAge * 100f).roundToInt() / 100f,
                     inferenceMs = elapsedMs,

@@ -25,7 +25,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 @Composable
-internal fun HeadViewer(head: FittedHead, animating: Boolean, stop: () -> Unit) {
+internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?, stop: () -> Unit) {
     val context = LocalContext.current
     val neutral = remember(head) { head.neutral() }
     val renderer = remember(head) { HeadRenderer(head, neutral) }
@@ -39,6 +39,12 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, stop: () -> Unit) 
         surface.onResume()
         onPauseOrDispose { surface.onPause() }
     }
+    var attention by remember(head) { mutableStateOf(false) }
+    var opacity by remember(head) { mutableFloatStateOf(.7f) }
+    val available = remember(samples) { samples?.any { it != 0 } == true }
+    val overlay = remember(samples, attention, opacity) {
+        if (attention && available && samples != null && opacity > 0) Overlay(samples, opacity) else null
+    }
     var wire by remember(head) { mutableStateOf(false) }
     var editing by remember(head) { mutableStateOf(false) }
     var weights by remember(head) { mutableStateOf(renderer.weights) }
@@ -47,7 +53,8 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, stop: () -> Unit) 
     val resting = remember { FaceMotion(0f, 0f, 0f, FloatArray(expressionNames.size)) }
     val active = if (animating) motion ?: resting else null
     SideEffect {
-        if (renderer.motion !== active) {
+        if (renderer.motion !== active || renderer.overlay !== overlay) {
+            renderer.overlay = overlay
             renderer.motion = active
             surface.requestRender()
         }
@@ -95,6 +102,22 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, stop: () -> Unit) 
             }) { Text("Reset view") }
         }
     }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilterChip(selected = attention, onClick = { attention = !attention }, enabled = available,
+            label = { Text("3D FAHR attention") })
+        if (attention) {
+            Slider(opacity, { opacity = it },
+                Modifier.weight(1f).semantics { contentDescription = "Attention opacity" })
+            Text("${(opacity * 100).roundToInt()}%", fontSize = 13.sp)
+        }
+    }
+    if (attention) {
+        Text("Photo only · Warmer colors indicate higher attention. Gray areas are unmapped.",
+            color = Color(0xFF94A3B8), fontSize = 12.sp)
+    } else if (samples != null && !available) {
+        Text("No visible face surface in the attention crop.", fontSize = 12.sp)
+    }
     if (driver != null) {
         LiveMeshCamera(0f, stop, driver) { motion = it }
     } else if (editing) {
@@ -120,6 +143,8 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, stop: () -> Unit) 
 
 private fun direct(bytes: Int) = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
 
+private class Overlay(val colors: IntArray, val opacity: Float)
+
 private class HeadRenderer(private val head: FittedHead, private val neutral: FittedHead) : GLSurfaceView.Renderer {
     @Volatile var yaw = 0f
     @Volatile var pitch = 0f
@@ -130,6 +155,10 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
     private val normals = direct(head.vertices.size * 4).asFloatBuffer()
     private val triangles = direct(head.triangles.size * 2).asShortBuffer()
     private val edges = direct(head.triangles.size * 4).asShortBuffer()
+
+    @Volatile var overlay: Overlay? = null
+    private var uploaded: Overlay? = null
+    private val colors = direct(head.vertices.size / 3 * 4)
 
     @Volatile var motion: FaceMotion? = null
     @Volatile var weights = FloatArray(expressionNames.size)
@@ -151,6 +180,32 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         positions.put(p).rewind()
         normals.put(vertexNormals(p, head.triangles)).rewind()
         rendered = current
+    }
+
+    // A second pass preserves the shaded base and leaves unmapped vertices transparent.
+    private fun drawAttention(gl: GL10, layer: Overlay) = with(gl) {
+        if (uploaded !== layer) {
+            colors.clear()
+            for (rgb in layer.colors) {
+                val alpha = if (rgb == 0) 0f else layer.opacity
+                for (shift in 16 downTo 0 step 8) {
+                    colors.put((((rgb ushr shift) and 255) * alpha).roundToInt().toByte())
+                }
+                colors.put((255 * alpha).roundToInt().toByte())
+            }
+            colors.rewind()
+            uploaded = layer
+        }
+        glDisable(GL10.GL_LIGHTING)
+        glEnableClientState(GL10.GL_COLOR_ARRAY)
+        glColorPointer(4, GL10.GL_UNSIGNED_BYTE, 0, colors)
+        glDepthFunc(GL10.GL_EQUAL)
+        glEnable(GL10.GL_BLEND)
+        glBlendFunc(GL10.GL_ONE, GL10.GL_ONE_MINUS_SRC_ALPHA)
+        glDrawElements(GL10.GL_TRIANGLES, triangles.capacity(), GL10.GL_UNSIGNED_SHORT, triangles)
+        glDisable(GL10.GL_BLEND)
+        glDepthFunc(GL10.GL_LESS)
+        glDisableClientState(GL10.GL_COLOR_ARRAY)
     }
 
     override fun onSurfaceCreated(gl: GL10, config: EGLConfig) = with(gl) {
@@ -201,6 +256,7 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
             glPolygonOffset(1f,1f)
         } else glEnable(GL10.GL_LIGHTING)
         glDrawElements(GL10.GL_TRIANGLES, triangles.capacity(), GL10.GL_UNSIGNED_SHORT, triangles)
+        overlay?.let { drawAttention(gl, it) }
         if (showLines) {
             glDisable(GL10.GL_POLYGON_OFFSET_FILL)
             glColor4f(.32f,.85f,.95f,1f)

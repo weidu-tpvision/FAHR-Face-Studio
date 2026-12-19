@@ -64,6 +64,23 @@ class FaceMeshTabTest {
                 automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+        val attention = ui.onNodeWithText("3D FAHR attention")
+        attention.performScrollTo().assertIsEnabled().performClick().assertIsSelected()
+        val opacity3d = ui.onNodeWithContentDescription("Attention opacity")
+        opacity3d.performSemanticsAction(SemanticsActions.SetProgress) { it(.8f) }
+        ui.onNodeWithText("80%").assertExists()
+        if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
+            ui.onNodeWithText("Export GLB").performScrollTo()
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.waitForIdle(500, 5000)
+            ui.activity.openFileOutput("attention-test.png", 0).use {
+                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        opacity3d.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        attention.performClick().assertIsNotSelected()
+        attention.performClick()
+        opacity3d.performSemanticsAction(SemanticsActions.SetProgress) { it(.65f) }
         openTab("Expressions")
         val smile = ui.onNodeWithContentDescription("Smile")
         smile.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
@@ -84,6 +101,7 @@ class FaceMeshTabTest {
             ui.waitUntil(60_000) {
                 ui.onAllNodesWithText("Looking for a face…").fetchSemanticsNodes().isNotEmpty()
             }
+            attention.assertIsSelected()
             ui.onNodeWithText("Recenter pose").performScrollTo().performClick()
             ui.onNodeWithText("Export GLB").performScrollTo()
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation

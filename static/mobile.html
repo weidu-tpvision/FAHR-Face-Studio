@@ -187,7 +187,7 @@
             <div class="p-2.5 rounded-xl m3-card">
               <div class="text-[10px] text-slate-400">Actual Age</div>
               <div class="flex items-center justify-center mt-0.5">
-                <input id="m-chrono-input" type="number" min="1" max="120" value="42"
+                <input id="m-chrono-input" aria-label="Actual age" type="number" min="1" max="120" step="any" placeholder="—"
                   class="w-16 text-center text-xl font-extrabold text-white bg-slate-900/90 border border-slate-700 rounded-lg py-0.5 focus:outline-none focus:border-sky-400" />
               </div>
               <div class="text-[10px] text-slate-500">tap to edit</div>
@@ -200,8 +200,8 @@
             </div>
           </div>
 
-          <!-- ΔAge Gauge & Status -->
-          <div>
+          <p class="text-xs text-slate-400">FaceAge is a model estimate for research use only.</p>
+          <div id="m-gauge" class="hidden">
             <div class="flex justify-between text-[10px] text-slate-400 mb-1">
               <span class="text-emerald-400">← Younger (-15y)</span>
               <span id="m-gap-status" class="text-slate-200 font-medium">Concordant Age</span>
@@ -381,9 +381,12 @@
 
   </div>
 
-  <script>
+  <script type="module">
+    import { initializeAges, setAge, ageDifference } from '/static/face-age.js';
     let currentAnalysis = null;
     let selectedIdx = 0;
+    let analysisVersion = 0, maeVersion = 0, sourceVersion = 0;
+    const ageInput = document.getElementById('m-chrono-input');
     let origImageObj = null;
 
     const tabs = {
@@ -418,12 +421,14 @@
     }
 
     async function loadSampleAndAnalyze(initialTab = 'scan') {
+      const source = ++sourceVersion;
       try {
         const res = await fetch('/static/sample_face.jpg');
         const blob = await res.blob();
-        await analyzeBlob(new File([blob], 'sample_face.jpg', { type: 'image/jpeg' }), initialTab);
+        if (source !== sourceVersion) return;
+        await analyzeBlob(new File([blob], 'sample_face.jpg', { type: 'image/jpeg' }), initialTab, true);
       } catch (e) {
-        showError('Failed to load sample: ' + e.message);
+        if (source === sourceVersion) showError('Failed to load sample: ' + e.message);
       }
     }
 
@@ -435,21 +440,27 @@
       if (e.target.files?.[0]) analyzeBlob(e.target.files[0]);
     });
 
-    async function analyzeBlob(fileBlob, targetTab = null) {
+    async function analyzeBlob(fileBlob, targetTab = null, sample = false) {
+      ++sourceVersion;
+      const request = ++analysisVersion;
       document.getElementById('error-toast').classList.add('hidden');
       document.getElementById('loading-bar').classList.remove('hidden');
 
       const fd = new FormData();
       fd.append('file', fileBlob);
-      const chrono = document.getElementById('m-chrono-input').value;
-      if (chrono) fd.append('chronological_age', chrono);
       const mDetector = document.getElementById('m-detector-select');
       if (mDetector) fd.append('detector_backend', mDetector.value);
 
       try {
         const res = await fetch('/api/analyze', { method: 'POST', body: fd });
         if (!res.ok) throw new Error((await res.json()).detail || 'Analysis error');
-        currentAnalysis = await res.json();
+        const data = await res.json();
+        const img = new Image();
+        img.src = data.original_image_b64;
+        await img.decode();
+        if (request !== analysisVersion) return;
+        initializeAges(data.faces, sample);
+        currentAnalysis = data;
         selectedIdx = 0;
 
         if (currentAnalysis.status) {
@@ -457,18 +468,13 @@
             `${currentAnalysis.status.device.toUpperCase()} · Models Ready`;
         }
 
-        const img = new Image();
-        img.onload = () => {
-          origImageObj = img;
-          selectMobileFace(0);
-          runMobileMAE(42);
-          if (targetTab) switchTab(targetTab);
-        };
-        img.src = currentAnalysis.original_image_b64;
+        origImageObj = img;
+        selectMobileFace(0);
+        if (targetTab) switchTab(targetTab);
       } catch (e) {
-        showError(e.message);
+        if (request === analysisVersion) showError(e.message);
       } finally {
-        document.getElementById('loading-bar').classList.add('hidden');
+        if (request === analysisVersion) document.getElementById('loading-bar').classList.add('hidden');
       }
     }
 
@@ -534,6 +540,24 @@
       const f = currentAnalysis?.faces?.[idx];
       if (!f) return;
       selectedIdx = idx;
+      ageInput.value = f.chronological_age ?? '';
+      const strip = document.getElementById('mobile-face-strip');
+      strip.replaceChildren();
+      strip.classList.toggle('hidden', currentAnalysis.faces.length < 2);
+      currentAnalysis.faces.forEach((face, i) => {
+        const button = document.createElement('button');
+        button.textContent = 'Face ' + (i + 1);
+        button.className = 'shrink-0 rounded-lg px-3 py-2 ' + (i === idx ? 'bg-sky-800' : 'bg-slate-800');
+        button.setAttribute('aria-pressed', i === idx);
+        button.onclick = () => selectMobileFace(i);
+        strip.append(button);
+      });
+      for (const id of ['m-mae-orig','m-mae-masked','m-mae-comp','m-mae-full']) {
+        document.getElementById(id).classList.add('hidden');
+      }
+      document.getElementById('m-mae-loss').textContent = '—';
+      document.getElementById('m-mae-time').textContent = '—';
+      runMobileMAE(42);
       drawMobileCanvas();
 
       document.getElementById('m-pred-age').textContent = f.predicted_age.toFixed(1);
@@ -568,7 +592,7 @@
                 <span class="text-sky-300 font-bold">${pct.toFixed(1)}%</span>
               </div>
               <div class="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
-                <div class="h-full rounded-full bg-gradient-to-r ${grad}" style="width:${Math.min(100, pct * 2.2)}%"></div>
+                <div class="h-full rounded-full bg-gradient-to-r ${grad}" style="width:${Math.min(100, pct)}%"></div>
               </div>
             </div>
           `;
@@ -580,28 +604,34 @@
       const gapEl = document.getElementById('m-age-gap');
       const stEl = document.getElementById('m-gap-status');
       const dotEl = document.getElementById('m-gap-dot');
-      if (!isNaN(actual) && actual > 0) {
-        const gap = predAge - actual;
+      const valid = ageInput.validity.valid && actual > 0;
+      document.getElementById('m-gauge').classList.toggle('hidden', !valid);
+      gapEl.textContent = '—';
+      if (valid) {
+        const gap = ageDifference(predAge, actual);
         gapEl.textContent = `${gap > 0 ? '+' : ''}${gap.toFixed(1)}`;
         const clamped = Math.max(-15, Math.min(15, gap));
         const pct = 50 + (clamped / 15) * 45;
         dotEl.style.left = `calc(${pct}% - 5px)`;
         if (gap <= -2.5) {
           gapEl.className = 'text-2xl font-extrabold text-emerald-400 mt-0.5';
-          stEl.textContent = 'Younger Biological Age';
+          stEl.textContent = 'Below actual age';
         } else if (gap >= 2.5) {
           gapEl.className = 'text-2xl font-extrabold text-amber-400 mt-0.5';
-          stEl.textContent = 'Accelerated Facial Age';
+          stEl.textContent = 'Above actual age';
         } else {
           gapEl.className = 'text-2xl font-extrabold text-sky-300 mt-0.5';
-          stEl.textContent = 'Concordant Age';
+          stEl.textContent = 'Similar age';
         }
       }
     }
 
     document.getElementById('m-chrono-input').addEventListener('input', () => {
       const f = currentAnalysis?.faces?.[selectedIdx];
-      if (f) updateMobileAgeGap(f.predicted_age);
+      if (f) {
+        setAge(f, ageInput.valueAsNumber);
+        updateMobileAgeGap(f.predicted_age);
+      }
     });
 
     document.getElementById('m-opacity-slider').addEventListener('input', (e) => {
@@ -626,6 +656,7 @@
     });
 
     async function runMobileMAE(seed = null) {
+      const request = ++maeVersion;
       const f = currentAnalysis?.faces?.[selectedIdx];
       if (!f) return;
       const ratio = parseInt(document.getElementById('m-mae-slider').value, 10) / 100.0;
@@ -637,6 +668,7 @@
         });
         if (!res.ok) return;
         const data = await res.json();
+        if (request !== maeVersion) return;
         const ids = [
           ['m-mae-orig', data.original_b64],
           ['m-mae-masked', data.masked_input_b64],

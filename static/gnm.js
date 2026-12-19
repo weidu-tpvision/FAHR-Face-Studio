@@ -39,7 +39,9 @@
     if (face && selection?.face === face) return;
     selection = face ? {face, image} : null;
     viewer?.clear();
-    ui('model').hidden = ui('photo').hidden = true;
+    ui('model').hidden = true;
+    ui('photo').hidden = !face;
+    if (face) draw();
     ui('face').textContent = face ? '· Face ' + (idx+1) : '';
     ui('message').textContent = face ? '' : 'Analyze a portrait to begin.';
     refresh();
@@ -199,7 +201,7 @@
           status('Finish the snapshot camera request first.');
           return;
         }
-        stopWebcam();
+        window.dispatchEvent(new Event('gnm-before-live'));
         const controller = new AbortController();
         const saved = controls.map(c => c.input.value);
         const orientation = mesh.quaternion.clone();

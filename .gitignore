@@ -11,6 +11,7 @@ __pycache__/
 # Downloaded model weights & detector checkpoints (auto-downloaded on first run)
 checkpoints/*.pth
 checkpoints/*.onnx
+checkpoints/*.onnx.data
 checkpoints/onnx/
 checkpoints/.cache/
 

@@ -4,7 +4,11 @@
 
 Built on top of [**FAHR-Face**](https://github.com/AIM-Harvard/FAHR-Face) (*Foundation Artificial Intelligence for Health Recognition using Face Photographs*), developed by the **Artificial Intelligence in Medicine (AIM) Program** at Mass General Brigham and Harvard Medical School (*The Lancet Digital Health*, 2026).
 
-![FAHR-Face Studio UI](docs/ui-screenshot.png)
+### Desktop workspaces
+
+Choose **Upload photo**, **Camera** or **Try sample portrait** to start analysis. Switch between **Analyze**, **Explain**, **Reconstruct** and **3D Studio** to explore the selected face. For group photos, select a face in the portrait or the sidebar. Each face has its own optional actual age in **Analyze**. **Export JSON** includes every face and leaves missing ages and differences blank (`null`).
+
+Use **Settings** for the detector, pre-aligned images, model status and the mobile web view. Reanalyzing creates a fresh set of detections and clears entered ages. The sample starts with an illustrative age of 42.
 
 ### Mobile Edition (Google Pixel 9)
 
@@ -62,8 +66,8 @@ npm.cmd install --prefix .gnm-viewer --ignore-scripts --no-audit --no-fund three
 ```
 
 Keep running FastAPI from the original environment. Refresh the desktop page,
-click **Try Sample Portrait**, then scroll to **6. Google GNM**. Select a face
-in the existing photo panel to switch subjects. Each action runs independently.
+click **Try sample portrait**, then open **3D Studio**. Select a face
+in the sidebar to switch subjects. Each action runs independently.
 
 - **Face Mesh** downloads the 33 MB Edge XXS model on first use. Adjust point
   opacity to compare all 729 predicted positions with the photo.
@@ -304,7 +308,10 @@ Once the server is running, interactive Swagger documentation is available at `h
 ├── ViTForAgeEstimation.py   # ViTForAgeRegression architecture (adapted from AIM-Harvard/FAHR-Face)
 ├── requirements.txt         # Python dependencies (UTF-8)
 ├── static/
-│   ├── index.html           # Desktop Studio web application (Tailwind CSS + HTML5 Canvas)
+│   ├── index.html           # Desktop Studio workspaces
+│   ├── studio.css           # Responsive desktop viewer and controls
+│   ├── studio.js            # Analysis, visualization and camera controls
+│   ├── face-age.js          # Per-face comparisons and report generation
 │   ├── mobile.html          # Pixel 9 3-Tab Mobile UI (412×915 viewport + PWA)
 │   ├── manifest.json        # PWA Web App Manifest for Android home screen installation
 │   └── sample_face.jpg      # Synthetic studio portrait for 1-click demo testing

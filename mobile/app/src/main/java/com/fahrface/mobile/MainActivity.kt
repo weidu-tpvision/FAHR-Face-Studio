@@ -98,7 +98,9 @@ fun FAHRFaceMobileApp() {
 
     var analysisResult by remember { mutableStateOf<AnalyzeResult?>(null) }
     var selectedFaceIdx by remember { mutableIntStateOf(0) }
-    var chronoAgeText by remember { mutableStateOf("42") }
+    val faceAges = remember { mutableStateMapOf<Int, String>() }
+    var sampleSelected by remember { mutableStateOf(false) }
+    var requestId by remember { mutableIntStateOf(0) }
     var showLandmarks by remember { mutableStateOf(true) }
     var selectedDetector by remember { mutableStateOf("retinaface") }
     var lastAnalyzedBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -114,8 +116,14 @@ fun FAHRFaceMobileApp() {
     val activeFace = analysisResult?.faces?.getOrNull(selectedFaceIdx)
     var mesh by remember(analysisResult, activeFace) { mutableStateOf<GnmMesh?>(null) }
 
-    fun triggerAnalysis(bytes: ByteArray, detector: String = selectedDetector) {
+    fun triggerAnalysis(bytes: ByteArray, detector: String = selectedDetector, sample: Boolean = false) {
+        val request = ++requestId
+        sampleSelected = sample
         lastAnalyzedBytes = bytes
+        analysisResult = null
+        maeResult = null
+        faceAges.clear()
+        isMaeLoading = false
         scope.launch {
             isLoading = true
             errorMessage = null
@@ -123,30 +131,38 @@ fun FAHRFaceMobileApp() {
             statusText = "Running On-Device AI ($detLabel + FAHR-FaceAge + MAE)..."
             try {
                 val res = OnDeviceAiEngine.analyzePhotoOnDevice(context, bytes, detectorBackend = detector)
+                if (request != requestId) return@launch
                 analysisResult = res
                 selectedFaceIdx = 0
+                if (sample) faceAges[0] = "42"
                 if (res.faces.isNotEmpty()) {
-                    maeResult = OnDeviceAiEngine.runMaeOnDevice(context, 0, 42)
+                    val result = OnDeviceAiEngine.runMaeOnDevice(context, 0, 42)
+                    if (request == requestId && selectedFaceIdx == 0) maeResult = result
                 }
             } catch (e: Exception) {
-                errorMessage = e.message ?: "Analysis failed."
+                if (request == requestId) errorMessage = e.message ?: "Analysis failed."
             } finally {
-                isLoading = false
-                statusText = null
+                if (request == requestId) {
+                    isLoading = false
+                    statusText = null
+                }
             }
         }
     }
 
     fun triggerMae(seed: Int = Random.nextInt(100000)) {
-        val face = activeFace ?: return
+        val face = analysisResult?.faces?.getOrNull(selectedFaceIdx) ?: return
+        val request = requestId
+        maeResult = null
         scope.launch {
             isMaeLoading = true
             try {
-                maeResult = OnDeviceAiEngine.runMaeOnDevice(context, face.faceId, seed)
+                val result = OnDeviceAiEngine.runMaeOnDevice(context, face.faceId, seed)
+                if (request == requestId && selectedFaceIdx == face.faceId) maeResult = result
             } catch (e: Exception) {
-                errorMessage = "MAE error: ${e.message}"
+                if (request == requestId && selectedFaceIdx == face.faceId) errorMessage = "MAE error: ${e.message}"
             } finally {
-                isMaeLoading = false
+                if (request == requestId && selectedFaceIdx == face.faceId) isMaeLoading = false
             }
         }
     }
@@ -155,7 +171,7 @@ fun FAHRFaceMobileApp() {
     LaunchedEffect(Unit) {
         try {
             val sampleBytes = OnDeviceAiEngine.loadBundledSampleBytes(context)
-            triggerAnalysis(sampleBytes)
+            triggerAnalysis(sampleBytes, sample = true)
         } catch (_: Exception) {
         }
     }
@@ -253,7 +269,7 @@ fun FAHRFaceMobileApp() {
                                 errorMessage = null
                                 try {
                                     val sampleBytes = OnDeviceAiEngine.loadBundledSampleBytes(context)
-                                    triggerAnalysis(sampleBytes)
+                                    triggerAnalysis(sampleBytes, sample = true)
                                 } catch (e: Exception) {
                                     isLoading = false
                                     errorMessage = e.message ?: "Failed to load sample portrait."
@@ -362,14 +378,18 @@ fun FAHRFaceMobileApp() {
                         selectedFaceIdx = idx
                         triggerMae(42)
                     },
-                    chronoAgeText = chronoAgeText,
-                    onChronoAgeChange = { chronoAgeText = it },
+                    chronoAgeText = faceAges[selectedFaceIdx].orEmpty(),
+                    onChronoAgeChange = { value ->
+                        if (value.isEmpty() || (value.length <= 3 && value.toIntOrNull() in 1..120)) {
+                            faceAges[selectedFaceIdx] = value
+                        }
+                    },
                     showLandmarks = showLandmarks,
                     onToggleLandmarks = { showLandmarks = it },
                     selectedDetector = selectedDetector,
                     onSelectDetector = { det ->
                         selectedDetector = det
-                        lastAnalyzedBytes?.let { triggerAnalysis(it, det) }
+                        lastAnalyzedBytes?.let { triggerAnalysis(it, det, sampleSelected) }
                     },
                     onTakeSelfie = takeSelfie,
                     onPickGallery = { galleryLauncher.launch("image/*") }
@@ -792,7 +812,10 @@ fun ScanAndAgeTab(
 
             val predAge = activeFace?.predictedAge
             val actualAge = chronoAgeText.toFloatOrNull()
-            val ageGap = if (predAge != null && actualAge != null && actualAge > 0f) predAge - actualAge else null
+            val ageGap = if (predAge != null && actualAge != null) {
+                val gap = predAge - actualAge
+                if (kotlin.math.abs(gap) < 0.05f) 0f else gap
+            } else null
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -833,8 +856,8 @@ fun ScanAndAgeTab(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
-                            .width(72.dp)
-                            .height(44.dp),
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
                         textStyle = LocalTextStyle.current.copy(
                             color = TextPrimary,
                             fontSize = 16.sp,
@@ -870,6 +893,7 @@ fun ScanAndAgeTab(
                 }
             }
 
+            Text("FaceAge is a model estimate for research use only.", color = TextSecondary, fontSize = 12.sp)
             // Compact Telemetry Footer
             Row(
                 modifier = Modifier.fillMaxWidth(),

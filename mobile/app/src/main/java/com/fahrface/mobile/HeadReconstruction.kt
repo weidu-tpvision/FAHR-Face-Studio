@@ -18,8 +18,20 @@ internal data class FittedHead(
     val triangles: ShortArray,
     val meanErrorPx: Double,
     val rigidErrorPx: Double,
+    val landmarkIds: IntArray,
+    private val photographedExpression: FloatArray,
     private val offsets: Array<FloatArray>
 ) {
+    // Camera motion replaces the portrait expression while keeping the fitted identity.
+    fun neutral(): FittedHead {
+        fun subtract(a: FloatArray) = FloatArray(a.size) { a[it] - photographedExpression[it] }
+        val targets = Array(offsets.size) { i ->
+            FloatArray(vertices.size) { offsets[i][it] + photographedExpression[it] }
+        }
+        return copy(vertices = subtract(vertices), photographedExpression = FloatArray(vertices.size),
+            offsets = targets)
+    }
+
     fun blend(weights: FloatArray): FloatArray {
         require(weights.size == offsets.size && weights.all { it in 0f..1f })
         val result = vertices.copyOf()
@@ -154,6 +166,7 @@ internal object HeadReconstruction {
         val targets = data.asFloatBuffer()
         check(targets.remaining() == template.size * expressionNames.size)
         val offsets = Array(expressionNames.size) { FloatArray(template.size).also { targets.get(it) } }
+        val photographed = FloatArray(template.size)
         val block = ShortArray(MODES * 3)
         for (i in 0 until VERTICES) {
             if (i % 512 == 0) ensureActive()
@@ -165,11 +178,12 @@ internal object HeadReconstruction {
                 val identity = displacement
                 for (j in 48 until MODES) displacement += coeff[j]*block[3*j+axis]
                 val expression = ((displacement - identity) * 1e-6).toFloat()
+                photographed[3*i+axis] = expression
                 for (delta in offsets) delta[3*i+axis] -= expression
                 template[3*i+axis] += (displacement * 1e-6).toFloat()
             }
         }
-        FittedHead(template, triangles, error, rigidError, offsets)
+        FittedHead(template, triangles, error, rigidError, ids, photographed, offsets)
     }
 
     // In-place Cholesky solve using the lower triangle of the regularized normal matrix.

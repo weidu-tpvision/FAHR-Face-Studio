@@ -72,7 +72,10 @@ internal class LiveMeshTracker(context: Context) : Closeable {
 }
 
 @Composable
-internal fun LiveMeshCamera(opacity: Float, onStop: () -> Unit) {
+internal fun LiveMeshCamera(
+    opacity: Float, onStop: () -> Unit, driver: FaceMotionTracker? = null,
+    onMotion: (FaceMotion?) -> Unit = {}
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val orientation = LocalConfiguration.current.orientation
@@ -89,30 +92,48 @@ internal fun LiveMeshCamera(opacity: Float, onStop: () -> Unit) {
             strokeCap = android.graphics.Paint.Cap.ROUND
         }
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
-        AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        Canvas(Modifier.matchParentSize()) {
-            val coordinates = points ?: return@Canvas
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.save()
-                native.scale(size.width, size.height)
-                dot.color = android.graphics.Color.rgb(8, 47, 73)
-                dot.alpha = (opacity * 255).toInt()
-                dot.strokeWidth = 0.008f
-                native.drawPoints(coordinates, dot)
-                dot.color = android.graphics.Color.rgb(103, 232, 249)
-                dot.alpha = (opacity * 255).toInt()
-                dot.strokeWidth = 0.0055f
-                native.drawPoints(coordinates, dot)
-                native.restore()
+    val motionCallback by rememberUpdatedState(onMotion)
+    val previewSize = if (driver == null) Modifier.fillMaxWidth() else Modifier.width(104.dp)
+    val preview: @Composable () -> Unit = {
+        Box(previewSize.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
+            AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+            Canvas(Modifier.matchParentSize()) {
+                if (opacity == 0f) return@Canvas
+                val coordinates = points ?: return@Canvas
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.scale(size.width, size.height)
+                    dot.color = android.graphics.Color.rgb(8, 47, 73)
+                    dot.alpha = (opacity * 255).toInt()
+                    dot.strokeWidth = 0.008f
+                    native.drawPoints(coordinates, dot)
+                    dot.color = android.graphics.Color.rgb(103, 232, 249)
+                    dot.alpha = (opacity * 255).toInt()
+                    dot.strokeWidth = 0.0055f
+                    native.drawPoints(coordinates, dot)
+                    native.restore()
+                }
             }
         }
     }
-    Text(status, fontSize = 14.sp, color = Color(0xFF67E8F9))
-    Text("Front camera · One face · On device only · No recording", fontSize = 12.sp)
+    if (driver == null) {
+        preview()
+        Text(status, fontSize = 14.sp, color = Color(0xFF67E8F9))
+        Text("Front camera · One face · On device only · No recording", fontSize = 12.sp)
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            preview()
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(status, fontSize = 14.sp, color = Color(0xFF67E8F9))
+                Text("Face forward and relax your expression to recenter.", fontSize = 13.sp)
+                Text("On device only · No recording", fontSize = 12.sp)
+            }
+        }
+    }
 
-    DisposableEffect(owner, view, orientation) {
+    DisposableEffect(owner, view, orientation, driver) {
         val main = ContextCompat.getMainExecutor(context)
         val worker = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
@@ -137,6 +158,7 @@ internal fun LiveMeshCamera(opacity: Float, onStop: () -> Unit) {
             if (closed) return
             release()
             points = null
+            motionCallback(null)
             status = "Camera tracking unavailable. " + (error.message ?: "Check camera access.")
         }
         val lifecycle = LifecycleEventObserver { _, event ->
@@ -174,12 +196,13 @@ internal fun LiveMeshCamera(opacity: Float, onStop: () -> Unit) {
                             val result = engine.analyze(upright)
                             if (upright !== source) upright.recycle()
                             source.recycle()
+                            val motion = driver?.track(result)
                             val now = SystemClock.elapsedRealtime()
                             val elapsed = now - lastFrame
                             lastFrame = now
                             main.execute {
                                 if (!closed) {
-                                    points = result
+                                    if (driver == null) points = result else motionCallback(motion)
                                     status = if (result == null) "Looking for a face…"
                                     else "729 landmarks · " + (if (elapsed in 1..10000)
                                         "%.1f fps".format(1000f / elapsed) else "Tracking")

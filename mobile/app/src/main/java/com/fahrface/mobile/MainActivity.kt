@@ -425,12 +425,13 @@ private fun FaceMeshTab(
     var failure by remember(face) { mutableStateOf<String?>(null) }
     var attempt by remember(face) { mutableIntStateOf(0) }
     var live by remember { mutableStateOf(false) }
+    var animating by remember(mesh) { mutableStateOf(false) }
     var showHead by remember(mesh) { mutableStateOf(false) }
     var head by remember(mesh) { mutableStateOf<FittedHead?>(null) }
     var fitError by remember(mesh) { mutableStateOf<String?>(null) }
     var denied by remember { mutableStateOf(false) }
     val startCamera = rememberCameraAction(
-        granted = { denied = false; live = true },
+        granted = { denied = false; if (showHead) animating = true else live = true },
         denied = { denied = true }
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -440,13 +441,23 @@ private fun FaceMeshTab(
             color = SkyAccent, fontSize = 13.sp)
     }
     Button(
-        onClick = { if (live) live = false else startCamera() },
+        onClick = {
+            if (animating) animating = false else if (live) live = false else startCamera()
+        },
+        enabled = !showHead || head != null,
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (live) Color(0xFFBE123C) else Color(0xFF0F766E),
+            containerColor = if (live || animating) Color(0xFFBE123C) else Color(0xFF0F766E),
             contentColor = Color.White
         )
-    ) { Text(if (live) "Stop live tracking" else "Start live tracking") }
+    ) {
+        Text(when {
+            animating -> "Stop live animation"
+            showHead -> "Start live animation"
+            live -> "Stop live tracking"
+            else -> "Start live tracking"
+        })
+    }
     if (denied) {
         Text("Allow Camera in app settings for live tracking. Photo analysis is still available.", color = AmberWarn)
     }
@@ -463,7 +474,7 @@ private fun FaceMeshTab(
     if (result.faces.size > 1) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             result.faces.indices.forEach { i ->
-                FilterChip(selected = i == index, onClick = { if (index != i) onFace(i) },
+                FilterChip(selected = i == index, onClick = { if (index != i) { animating = false; onFace(i) } },
                     label = { Text("Face ${i + 1}") })
             }
         }
@@ -494,7 +505,7 @@ private fun FaceMeshTab(
         return
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilterChip(selected = !showHead, onClick = { showHead = false },
+        FilterChip(selected = !showHead, onClick = { animating = false; showHead = false },
             label = { Text("729 points") })
         FilterChip(selected = showHead, onClick = { showHead = true },
             label = { Text("3D Head") })
@@ -502,7 +513,7 @@ private fun FaceMeshTab(
     if (showHead) {
         val fitted = head
         if (fitted != null) {
-            HeadViewer(fitted)
+            HeadViewer(fitted, animating) { animating = false }
         } else {
             LaunchedEffect(mesh) {
                 fitError = null

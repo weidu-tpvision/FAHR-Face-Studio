@@ -35,6 +35,60 @@ class GnmLandmarksTest {
         }
     }
 
+    @Test fun motionSeparatesPoseFromExpressionsAndRecenters() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = context.assets.open("sample_face.jpg").use { BitmapFactory.decodeStream(it) }
+        val mesh = GnmLandmarks.predict(context, image.asImageBitmap(), intArrayOf(281, 215, 446, 563))
+        val head = HeadReconstruction.fit(context, mesh.points).neutral()
+        val driver = FaceMotionTracker(head)
+        fun project(vertices: FloatArray, yaw: Float = 0f, pitch: Float = 0f, roll: Float = 0f): FloatArray {
+            val m = FloatArray(16)
+            android.opengl.Matrix.setRotateM(m, 0, roll, 0f, 0f, 1f)
+            android.opengl.Matrix.rotateM(m, 0, pitch, 1f, 0f, 0f)
+            android.opengl.Matrix.rotateM(m, 0, yaw, 0f, 1f, 0f)
+            return FloatArray(head.landmarkIds.size * 2) { i ->
+                val k = 3 * head.landmarkIds[i/2]
+                val axis = i % 2
+                val value = m[axis]*vertices[k]+m[axis+4]*vertices[k+1]+m[axis+8]*vertices[k+2]
+                (if (axis == 0) .5f else 1.3f) - 3f*value
+            }
+        }
+        val neutral = project(head.vertices)
+        for (index in expressionNames.indices) {
+            driver.recenter()
+            assertTrue(driver.track(neutral)!!.weights.all { it == 0f })
+            val points = project(head.blend(FloatArray(6).apply { this[index] = 1f }))
+            repeat(5) { driver.track(points) }
+            val weights = driver.track(points)!!.weights
+            assertTrue("${expressionNames[index]} ${weights.toList()}", weights[index] > .65f)
+        }
+        driver.recenter()
+        driver.track(neutral)
+        val turned = project(head.vertices, yaw = 23f)
+        repeat(5) { driver.track(turned) }
+        val motion = driver.track(turned)!!
+        assertEquals(-23f, motion.yaw, 1f)
+        assertTrue(motion.weights.all { it < .01f })
+        assertNull(driver.track(null))
+        assertEquals(0f, driver.track(turned)!!.yaw, .01f)
+        driver.recenter()
+        driver.track(neutral)
+        val tilted = project(head.vertices, pitch = 15f, roll = -12f)
+        repeat(5) { driver.track(tilted) }
+        assertEquals(15f, driver.track(tilted)!!.pitch, 1f)
+        assertEquals(12f, driver.track(tilted)!!.roll, 1f)
+        LiveMeshTracker(context).use { tracker ->
+            driver.recenter()
+            val sample = checkNotNull(tracker.analyze(image))
+            assertTrue(driver.track(sample)!!.weights.all { it == 0f })
+            val matrix = android.graphics.Matrix().apply { postRotate(12f) }
+            val rotated = android.graphics.Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
+            repeat(4) { driver.track(tracker.analyze(rotated)) }
+            val measured = driver.track(tracker.analyze(rotated))!!
+            assertEquals(12f, measured.roll, 4f)
+        }
+    }
+
     @Test fun bundledPortraitMatchesDesktop() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals(PackageManager.PERMISSION_DENIED,

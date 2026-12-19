@@ -21,19 +21,22 @@ private class LocalDocument(format: MeshFormat) : ActivityResultContracts.Create
 internal fun MeshExportButtons(head: FittedHead, weights: FloatArray) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<Pair<FittedHead, FloatArray>?>(null) }
     var saving by remember { mutableStateOf(false) }
     var message by remember(head, weights) { mutableStateOf("") }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (format in MeshFormat.entries) {
             val picker = rememberLauncherForActivityResult(remember { LocalDocument(format) }) { uri ->
-                if (uri == null) return@rememberLauncherForActivityResult
+                val snapshot = pending
+                pending = null
+                if (uri == null || snapshot == null) return@rememberLauncherForActivityResult
                 saving = true
                 message = "Saving $format…"
                 scope.launch {
                     try {
                         withContext(Dispatchers.IO) {
                             checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
-                                format.write(head, weights, it)
+                                format.write(snapshot.first, snapshot.second, it)
                             }
                         }
                         message = "$format saved"
@@ -48,6 +51,7 @@ internal fun MeshExportButtons(head: FittedHead, weights: FloatArray) {
             }
             OutlinedButton(enabled = !saving, modifier = Modifier.weight(1f), onClick = {
                 message = ""
+                pending = head to weights
                 picker.launch("fahr-head.${format.name.lowercase()}")
             }) { Text("Export $format") }
         }

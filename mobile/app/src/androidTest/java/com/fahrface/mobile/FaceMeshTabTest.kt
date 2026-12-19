@@ -79,6 +79,27 @@ class FaceMeshTabTest {
         }
         ui.onNodeWithText("Export OBJ").assertIsEnabled()
         ui.onNodeWithText("Export GLB").assertIsEnabled()
+        if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
+            ui.onNodeWithText("Start live animation").performScrollTo().performClick()
+            ui.waitUntil(60_000) {
+                ui.onAllNodesWithText("Looking for a face…").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("Recenter pose").performScrollTo().performClick()
+            ui.onNodeWithText("Export GLB").performScrollTo()
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.waitForIdle(500, 5000)
+            ui.activity.openFileOutput("animation-test.png", 0).use {
+                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            ui.onNodeWithText("Stop live animation").performScrollTo().performClick()
+            ui.onNodeWithText("100%").assertExists()
+            ui.onNodeWithText("Start live animation").performScrollTo().performClick()
+            ui.onNodeWithText("Recenter pose").assertExists()
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ui.onNodeWithText("Start live animation").assertExists()
+            ui.onNodeWithText("100%").assertExists()
+        }
         ui.onNodeWithText("Reset expressions").performScrollTo().performClick()
         ui.onNodeWithText("100%").assertDoesNotExist()
         ui.onNodeWithText("Done").performScrollTo().performClick()

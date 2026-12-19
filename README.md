@@ -222,7 +222,7 @@ Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in 
 
 <img src="docs/pixel9-head.png" alt="Offline GNM Head reconstruction of the sample portrait on a Pixel 9 emulator" width="360" />
 
-Select **Face Mesh → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The live camera continues to show 2D landmarks.
+Select **Face Mesh → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The camera button follows the selected mode.
 
 Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns an untextured mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
 
@@ -233,6 +233,17 @@ Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model
 In **3D Head**, tap **Expressions** and blend Smile, Surprise, Pucker, Frown, Left wink and Right wink. The preview updates as you drag. Combined values above 100% are scaled proportionally. **Reset expressions** restores the expression from the photo. **Done** enlarges the preview and keeps the blend until you leave the viewer.
 
 Tap **Export OBJ** or **Export GLB** and choose a local folder such as Downloads. Both files store the current static mesh and vertex normals in metres, facing forward with Y up. Rotation, zoom and wireframe affect only the preview. Exports contain no photo, texture, animation or rig. The app requests local destinations only and needs no network or storage permission.
+
+### Live 3D facial animation on Pixel 9
+
+<img src="docs/pixel9-animation.png" alt="Offline 3D animation waiting for a face on the Pixel 9 emulator with synthetic camera input" width="360" />
+
+1. Analyze a portrait or use **Sample**, then open **Face Mesh → 3D Head**. The portrait sets the identity. A different person can drive it.
+2. Tap **Start live animation** and allow camera access. Look straight ahead with a relaxed face. The first detected frame sets the reference. Tap **Recenter pose** to set it again.
+3. Turn, nod, tilt, smile, pucker, frown, wink or raise your eyebrows. The head and front camera preview are mirrored. The app tracks one face and returns to neutral on face loss. Tracking starts with a new reference when a face returns.
+4. **Stop live animation** restores the manual sliders and view. Changing faces, switching tabs or leaving the app releases the camera. **Export OBJ** and **Export GLB** capture the current expression in the standard forward pose. Opening the save picker stops animation.
+
+CameraX and the bundled Edge XXS model provide 729 points. The app estimates head rotation and fits the remaining movement to six GNM expression targets on the phone. This is an approximation, especially for combined expressions, large turns and occlusions. No additional downloads, audio capture, recording or network access are required. For the live 2D overlay, switch to **729 points** first.
 
 ### Live front camera
 

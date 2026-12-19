@@ -25,9 +25,10 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 @Composable
-internal fun HeadViewer(head: FittedHead) {
+internal fun HeadViewer(head: FittedHead, animating: Boolean, stop: () -> Unit) {
     val context = LocalContext.current
-    val renderer = remember(head) { HeadRenderer(head) }
+    val neutral = remember(head) { head.neutral() }
+    val renderer = remember(head) { HeadRenderer(head, neutral) }
     val surface = remember(renderer) {
         GLSurfaceView(context).apply {
             setRenderer(renderer)
@@ -41,16 +42,27 @@ internal fun HeadViewer(head: FittedHead) {
     var wire by remember(head) { mutableStateOf(false) }
     var editing by remember(head) { mutableStateOf(false) }
     var weights by remember(head) { mutableStateOf(renderer.weights) }
+    val driver = remember(head, animating) { if (animating) FaceMotionTracker(neutral) else null }
+    var motion by remember(driver) { mutableStateOf<FaceMotion?>(null) }
+    val resting = remember { FaceMotion(0f, 0f, 0f, FloatArray(expressionNames.size)) }
+    val active = if (animating) motion ?: resting else null
+    SideEffect {
+        if (renderer.motion !== active) {
+            renderer.motion = active
+            surface.requestRender()
+        }
+    }
     fun update(next: FloatArray) {
         weights = next
         renderer.weights = next
         surface.requestRender()
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = if (editing) 222.dp else Dp.Infinity)
+        Box(Modifier.widthIn(max = if (animating) 264.dp else if (editing) 222.dp else Dp.Infinity)
             .fillMaxWidth().aspectRatio(1f)
             .semantics { contentDescription = "Interactive 3D head" }
-            .pointerInput(surface) {
+            .pointerInput(surface, animating) {
+                if (animating) return@pointerInput
                 detectTransformGestures { _, pan, zoom, _ ->
                     renderer.yaw += pan.x * 180f / size.width
                     renderer.pitch = (renderer.pitch + pan.y * 180f / size.height).coerceIn(-85f,85f)
@@ -70,15 +82,22 @@ internal fun HeadViewer(head: FittedHead) {
             surface.requestRender()
         })
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Expressions") }
-        TextButton(onClick = {
-            renderer.yaw = 0f
-            renderer.pitch = 0f
-            renderer.zoom = 1f
-            surface.requestRender()
-        }) { Text("Reset view") }
+        if (driver != null) {
+            TextButton(onClick = { driver.recenter() }) { Text("Recenter pose") }
+            TextButton(onClick = stop) { Text("Stop") }
+        } else {
+            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Expressions") }
+            TextButton(onClick = {
+                renderer.yaw = 0f
+                renderer.pitch = 0f
+                renderer.zoom = 1f
+                surface.requestRender()
+            }) { Text("Reset view") }
+        }
     }
-    if (editing) {
+    if (driver != null) {
+        LiveMeshCamera(0f, stop, driver) { motion = it }
+    } else if (editing) {
         Column {
             expressionNames.forEachIndexed { index, label ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -92,8 +111,8 @@ internal fun HeadViewer(head: FittedHead) {
             TextButton(onClick = { update(FloatArray(weights.size)) }) { Text("Reset expressions") }
         }
     }
-    MeshExportButtons(head, weights)
-    Text("Drag to rotate · Pinch to zoom", color = Color(0xFF67E8F9), fontSize = 14.sp)
+    MeshExportButtons(if (animating) neutral else head, active?.weights ?: weights)
+    if (!animating) Text("Drag to rotate · Pinch to zoom", color = Color(0xFF67E8F9), fontSize = 14.sp)
     Text("17,821 vertices · 35,324 triangles · Offline", fontSize = 12.sp)
     Text("Estimated from one photo. Depth and hidden features are inferred.",
         color = Color(0xFF94A3B8), fontSize = 12.sp)
@@ -101,7 +120,7 @@ internal fun HeadViewer(head: FittedHead) {
 
 private fun direct(bytes: Int) = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
 
-private class HeadRenderer(private val head: FittedHead) : GLSurfaceView.Renderer {
+private class HeadRenderer(private val head: FittedHead, private val neutral: FittedHead) : GLSurfaceView.Renderer {
     @Volatile var yaw = 0f
     @Volatile var pitch = 0f
     @Volatile var zoom = 1f
@@ -112,6 +131,7 @@ private class HeadRenderer(private val head: FittedHead) : GLSurfaceView.Rendere
     private val triangles = direct(head.triangles.size * 2).asShortBuffer()
     private val edges = direct(head.triangles.size * 4).asShortBuffer()
 
+    @Volatile var motion: FaceMotion? = null
     @Volatile var weights = FloatArray(expressionNames.size)
     private var rendered: FloatArray? = null
 
@@ -124,10 +144,10 @@ private class HeadRenderer(private val head: FittedHead) : GLSurfaceView.Rendere
         edges.rewind()
     }
 
-    private fun updateMesh() {
-        val current = weights
+    private fun updateMesh(frame: FaceMotion?) {
+        val current = frame?.weights ?: weights
         if (rendered === current) return
-        val p = head.blend(current)
+        val p = (if (frame == null) head else neutral).blend(current)
         positions.put(p).rewind()
         normals.put(vertexNormals(p, head.triangles)).rewind()
         rendered = current
@@ -153,16 +173,25 @@ private class HeadRenderer(private val head: FittedHead) : GLSurfaceView.Rendere
     }
 
     override fun onDrawFrame(gl: GL10) = with(gl) {
-        updateMesh()
+        val frame = motion
+        updateMesh(frame)
         glClear(GL10.GL_COLOR_BUFFER_BIT or GL10.GL_DEPTH_BUFFER_BIT)
         glMatrixMode(GL10.GL_PROJECTION)
         glLoadIdentity()
-        val radius = .195f / zoom
+        val radius = if (frame == null) .195f / zoom else .21f
         glOrthof(-radius, radius, -radius, radius, -1f, 1f)
         glMatrixMode(GL10.GL_MODELVIEW)
         glLoadIdentity()
-        glRotatef(pitch, 1f,0f,0f)
-        glRotatef(yaw, 0f,1f,0f)
+        if (frame == null) {
+            glRotatef(pitch, 1f,0f,0f)
+            glRotatef(yaw, 0f,1f,0f)
+        } else {
+            // Mirror the driven mesh, including asymmetric winks, like the front preview.
+            glScalef(-1f, 1f, 1f)
+            glRotatef(-frame.roll, 0f,0f,1f)
+            glRotatef(frame.pitch, 1f,0f,0f)
+            glRotatef(-frame.yaw, 0f,1f,0f)
+        }
         glTranslatef(0f,-.235f,-.035f)
         val showLines = wire
         if (showLines) {

@@ -12,10 +12,14 @@ Use **Settings** for the detector, pre-aligned images, model status and the mobi
 
 ### Mobile Edition (Google Pixel 9)
 
-The native Kotlin and Jetpack Compose app in `./mobile` has four offline tabs on Pixel 9. **Scan & Age**, **AI Heatmap**, **MAE Rebuild** and **Face Mesh** run locally. The separate mobile web interface at `/mobile` retains its three tabs.
+The native Kotlin and Jetpack Compose app in `./mobile` runs offline. Use **Analyze** to choose a photo, take a selfie or compare each face with an optional age. **Explain** shows attention over the aligned portrait. **Reconstruct** compares the original, masked input, composite and raw prediction. **3D Studio** includes landmarks, a rotatable head, expressions and live animation. The separate mobile web interface at `/mobile` retains its three tabs.
+
+The sample opens automatically. Use **Settings** to switch between RetinaFace and YuNet. Changing detectors runs a fresh analysis. The expand button hides the app header and navigation. Tap restore or use Android Back to return.
 
 <p align="center">
-  <img src="docs/mobile-pixel9-ui.png" alt="FAHR-Face Mobile Pixel 9 UI running live on device" width="360" />
+  <img src="docs/mobile-pixel9-ui.png" alt="Portrait analysis on the Pixel 9 emulator" width="360" />
+  <img src="docs/pixel9-explain.png" alt="Attention map and regional distribution" width="360" />
+  <img src="docs/pixel9-reconstruct.png" alt="Offline reconstruction with a new random mask control" width="360" />
   <img src="docs/pixel9-gnm.png" alt="GNM Face Mesh with the bundled sample on the Pixel 9 emulator" width="360" />
 </p>
 
@@ -220,13 +224,13 @@ The [`./mobile`](mobile/) directory contains a native **Kotlin + Jetpack Compose
 
 The native app uses ONNX Runtime for the existing detectors, age, attention and MAE models. Google LiteRT runs the bundled [GNM GLR v4 Edge XXS model](https://huggingface.co/google/glr-v4) on CPU. The APK requests no Internet permission. All model files are packaged at build time.
 
-Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. In photo mode the interpreter is released after prediction and the current result is reused across tabs.
+Tap **Sample** or analyze a portrait, then open **3D Studio**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. In photo mode the interpreter is released after prediction and the current result is reused across tabs.
 
 ### Offline 3D head
 
 <img src="docs/pixel9-head.png" alt="Offline GNM Head reconstruction of the sample portrait on a Pixel 9 emulator" width="360" />
 
-Select **Face Mesh → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The camera button follows the selected mode.
+Select **3D Studio → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The camera button follows the selected mode.
 
 Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns an untextured mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
 
@@ -234,7 +238,7 @@ Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model
 
 <img src="docs/pixel9-attention.png" alt="FAHR attention projected onto a rotated GNM head at 80% opacity on the Pixel 9 emulator" width="360" />
 
-Open **Face Mesh → 3D Head**, tap **3D FAHR attention** and drag the opacity slider. Compare the result with **AI Heatmap** for the same face. Warm colors indicate higher relative attention in the analyzed photo. Gray areas have no mapped value. The original 7×7 rollout is interpolated for display and cannot explain what caused a particular age estimate.
+Open **3D Studio → 3D Head**, tap **3D FAHR attention** and drag the opacity slider. Compare the result with **Explain** for the same face. Warm colors indicate higher relative attention in the analyzed photo. Gray areas have no mapped value. The original 7×7 rollout is interpolated for display and cannot explain what caused a particular age estimate.
 
 The viewer projects the fitted mesh through the original camera pose and eye-aligned crop, excludes hidden surfaces and samples the same Turbo colors as the 2D tab. Alignment is approximate near silhouettes and for large head turns. The colors follow the mesh during expression edits and live animation. The phone never runs FAHR on live frames. OBJ and GLB exports omit the overlay.
 
@@ -250,7 +254,7 @@ Tap **Export OBJ** or **Export GLB** and choose a local folder such as Downloads
 
 <img src="docs/pixel9-animation.png" alt="Offline 3D animation waiting for a face on the Pixel 9 emulator with synthetic camera input" width="360" />
 
-1. Analyze a portrait or use **Sample**, then open **Face Mesh → 3D Head**. The portrait sets the identity. A different person can drive it.
+1. Analyze a portrait or use **Sample**, then open **3D Studio → 3D Head**. The portrait sets the identity. A different person can drive it.
 2. Tap **Start live animation** and allow camera access. Look straight ahead with a relaxed face. The first detected frame sets the reference. Tap **Recenter pose** to set it again.
 3. Turn, nod, tilt, smile, pucker, frown, wink or raise your eyebrows. The head and front camera preview are mirrored. The app tracks one face and returns to neutral on face loss. Tracking starts with a new reference when a face returns.
 4. **Stop live animation** restores the manual sliders and view. Changing faces, switching tabs or leaving the app releases the camera. **Export OBJ** and **Export GLB** capture the current expression in the standard forward pose. Opening the save picker stops animation.
@@ -259,9 +263,9 @@ CameraX and the bundled Edge XXS model provide 729 points. The app estimates hea
 
 ### Live front camera
 
-Open **Face Mesh → Start live tracking** and grant camera access. The mirrored preview follows one face at a time. When multiple people are visible, the largest detected face drives the overlay. Adjust **Point opacity** to compare the preview with and without landmarks. The rate shown is the number of frames analyzed per second.
+Open **3D Studio → Start live tracking** and grant camera access. The mirrored preview follows one face at a time. When multiple people are visible, the largest detected face drives the overlay. Adjust **Point opacity** to compare the preview with and without landmarks. The rate shown is the number of frames analyzed per second.
 
-CameraX drops stale frames while the background analyzer runs YuNet and Edge XXS. Live mode reuses the interpreter and input buffers, smooths small movements and clears the overlay on face loss. It does not record video, request audio, upload frames or run age estimation on the stream. **Stop live tracking**, changing tabs and leaving the app release the camera. The last photo remains available. Camera permission is also needed for **Take Selfie**. Sample and gallery analysis work without it.
+CameraX drops stale frames while the background analyzer runs YuNet and Edge XXS. Live mode reuses the interpreter and input buffers, smooths small movements and clears the overlay on face loss. It does not record video, request audio, upload frames or run age estimation on the stream. **Stop live tracking**, changing tabs and leaving the app release the camera. The last photo remains available. Camera permission is also needed for **Camera**. Sample and gallery analysis work without it.
 
 ### 1. Export & Quantize the PyTorch Models to ONNX (`export_onnx.py`)
 ```powershell
@@ -319,7 +323,9 @@ Once the server is running, interactive Swagger documentation is available at `h
 │   ├── build.gradle.kts
 │   ├── settings.gradle.kts
 │   └── app/src/main/java/com/fahrface/mobile/
-│       ├── MainActivity.kt      # 3-Tab Bottom Navigation UI (Scan & Age | AI Heatmap | MAE Rebuild)
+│       ├── MainActivity.kt      # Native navigation and analysis state
+│       ├── StudioComponents.kt  # Shared controls, theme and settings
+│       ├── StudioViews.kt       # Analyze, Explain and Reconstruct workspaces
 │       └── OnDeviceAiEngine.kt  # 100% Offline On-Device RetinaFace + YuNet + FAHR-FaceAge + MAE via onnxruntime-android
 └── docs/
     ├── ui-screenshot.png    # Desktop Studio full-interface screenshot

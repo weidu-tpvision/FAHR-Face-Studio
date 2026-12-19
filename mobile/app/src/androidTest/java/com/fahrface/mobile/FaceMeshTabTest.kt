@@ -15,6 +15,43 @@ class FaceMeshTabTest {
         ui.onNode(hasText(label) and hasClickAction()).performClick()
     }
 
+    private fun captureSample(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("syntheticCamera") != "true") return
+        ui.waitForIdle()
+        val capture = if (name in listOf("head", "attention", "expression", "animation")) {
+            // The OpenGL head is rendered on a separate SurfaceView.
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.waitForIdle(500, 5000)
+            automation.takeScreenshot()
+        } else ui.onRoot().captureToImage().asAndroidBitmap()
+        ui.activity.openFileOutput("$name-test.png", 0).use {
+            capture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun portraitControlsAndDetectorSettings() {
+        ui.waitUntil(120_000) {
+            ui.onAllNodesWithText("Age difference").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithContentDescription("Show landmarks").performClick().assertIsOff()
+        ui.onNodeWithContentDescription("Expand view").performClick()
+        ui.onNodeWithText("Explain").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Restore view").performClick()
+        ui.onNode(hasSetTextAction()).performTextClearance()
+        ui.onNodeWithText("Age difference").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextReplacement("35")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        ui.onNodeWithText("Age difference").assertExists()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("YuNet · Fast").performClick()
+        ui.onNodeWithText("Apply").performClick()
+        ui.waitUntil(120_000) {
+            ui.onAllNodesWithText("Age difference").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Research details").performScrollTo().performClick()
+        ui.onNodeWithText("YuNet", substring = true, ignoreCase = true).assertExists()
+    }
+
     private fun startSyntheticCamera() {
         openTab("Start live tracking")
         ui.waitUntil(60_000) {
@@ -24,22 +61,36 @@ class FaceMeshTabTest {
 
     @Test fun sampleWorksAcrossAllFourTabs() {
         // MainActivity starts the bundled sample automatically on launch.
-        ui.onNodeWithText("Scan & Age").assertIsSelected()
-        openTab("MAE Rebuild")
+        ui.onNodeWithText("Analyze").assertIsSelected()
         ui.waitUntil(120_000) {
-            ui.onAllNodesWithText("Pixel MSE Loss", substring = true).fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodesWithText("Age difference").fetchSemanticsNodes().isNotEmpty() &&
+                ui.onAllNodesWithText("Analyzing portrait on device…").fetchSemanticsNodes().isEmpty()
         }
-        openTab("AI Heatmap")
-        ui.onNodeWithText("12L × 12H VIT ATTENTION ROLLOUT").assertExists()
-        openTab("Face Mesh")
+        captureSample("analyze")
+        openTab("Reconstruct")
+        ui.waitUntil(120_000) {
+            ui.onAllNodesWithContentDescription("Reconstructed").fetchSemanticsNodes().isNotEmpty()
+        }
+        captureSample("reconstruct")
+        ui.onNodeWithText("Research details").performScrollTo().performClick()
+        ui.onNodeWithText("Pixel MSE Loss", substring = true).assertExists()
+        ui.onNodeWithText("New random mask").performScrollTo().performClick()
+        ui.waitUntil(60_000) {
+            ui.onAllNodesWithContentDescription("Reconstructed").fetchSemanticsNodes().isNotEmpty()
+        }
+        openTab("Explain")
+        ui.onNodeWithText("Attention map").assertExists()
+        captureSample("explain")
+        ui.onNodeWithContentDescription("Show patch grid").performClick().assertIsOff()
+        ui.onNodeWithContentDescription("Heatmap opacity")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        ui.onNodeWithText("0%").assertExists()
+        openTab("3D Studio")
         ui.waitUntil(30_000) {
             ui.onAllNodesWithText("729 landmarks").fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithContentDescription("Face 1 with 729 predicted landmarks").assertIsDisplayed()
-        val screenshot = ui.onRoot().captureToImage()
-        ui.activity.openFileOutput("mesh-test.png", 0).use {
-            screenshot.asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-        }
+        captureSample("mesh")
         ui.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo(0.9f, 0f..1f)))
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         ui.onNodeWithText("Point opacity   0%").assertExists()
@@ -58,11 +109,7 @@ class FaceMeshTabTest {
             viewer.performTouchInput {
                 swipe(center, center + androidx.compose.ui.geometry.Offset(width * .19f, 0f))
             }
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            automation.waitForIdle(500, 5000)
-            ui.activity.openFileOutput("head-test.png", 0).use {
-                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-            }
+            captureSample("head")
         }
         val attention = ui.onNodeWithText("3D FAHR attention")
         attention.performScrollTo().assertIsEnabled().performClick().assertIsSelected()
@@ -71,11 +118,7 @@ class FaceMeshTabTest {
         ui.onNodeWithText("80%").assertExists()
         if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
             ui.onNodeWithText("Export GLB").performScrollTo()
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            automation.waitForIdle(500, 5000)
-            ui.activity.openFileOutput("attention-test.png", 0).use {
-                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-            }
+            captureSample("attention")
         }
         opacity3d.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         attention.performClick().assertIsNotSelected()
@@ -87,12 +130,9 @@ class FaceMeshTabTest {
         ui.onNodeWithText("100%").assertExists()
         if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
             ui.onNodeWithText("Reset view").performClick()
-            ui.onNodeWithText("Export OBJ").performScrollTo()
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            automation.waitForIdle(500, 5000)
-            ui.activity.openFileOutput("expression-test.png", 0).use {
-                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-            }
+            ui.onNodeWithText("Reset expressions").performScrollTo()
+            viewer.assertIsDisplayed()
+            captureSample("expression")
         }
         ui.onNodeWithText("Export OBJ").assertIsEnabled()
         ui.onNodeWithText("Export GLB").assertIsEnabled()
@@ -104,11 +144,7 @@ class FaceMeshTabTest {
             attention.assertIsSelected()
             ui.onNodeWithText("Recenter pose").performScrollTo().performClick()
             ui.onNodeWithText("Export GLB").performScrollTo()
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            automation.waitForIdle(500, 5000)
-            ui.activity.openFileOutput("animation-test.png", 0).use {
-                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-            }
+            captureSample("animation")
             ui.onNodeWithText("Stop live animation").performScrollTo().performClick()
             ui.onNodeWithText("100%").assertExists()
             ui.onNodeWithText("Start live animation").performScrollTo().performClick()
@@ -131,8 +167,8 @@ class FaceMeshTabTest {
             openTab("Stop live tracking")
             ui.onNodeWithText("729 landmarks").assertExists()
             startSyntheticCamera()
-            openTab("AI Heatmap")
-            openTab("Face Mesh")
+            openTab("Explain")
+            openTab("3D Studio")
             ui.onNodeWithText("Start live tracking").assertExists()
             startSyntheticCamera()
             ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)

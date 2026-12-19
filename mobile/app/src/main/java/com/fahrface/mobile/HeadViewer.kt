@@ -2,6 +2,9 @@ package com.fahrface.mobile
 
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,8 +27,9 @@ import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?, stop: () -> Unit) {
+internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?, expanded: Boolean, stop: () -> Unit) {
     val context = LocalContext.current
     val neutral = remember(head) { head.neutral() }
     val renderer = remember(head) { HeadRenderer(head, neutral) }
@@ -64,74 +68,85 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?
         renderer.weights = next
         surface.requestRender()
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = if (animating) 264.dp else if (editing) 222.dp else Dp.Infinity)
-            .fillMaxWidth().aspectRatio(1f)
-            .semantics { contentDescription = "Interactive 3D head" }
-            .pointerInput(surface, animating) {
-                if (animating) return@pointerInput
-                detectTransformGestures { _, pan, zoom, _ ->
-                    renderer.yaw += pan.x * 180f / size.width
-                    renderer.pitch = (renderer.pitch + pan.y * 180f / size.height).coerceIn(-85f,85f)
-                    renderer.zoom = (renderer.zoom * zoom).coerceIn(0.65f, 4f)
-                    surface.requestRender()
-                }
-            }) {
-            key(surface) { AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize()) }
-        }
+    val editor = remember { BringIntoViewRequester() }
+    LaunchedEffect(editing, animating) {
+        if (editing && !animating) editor.bringIntoView()
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Wireframe", fontSize = 14.sp)
-        Spacer(Modifier.width(10.dp))
-        Switch(checked = wire, onCheckedChange = {
-            wire = it
-            renderer.wire = it
-            surface.requestRender()
-        })
-        Spacer(Modifier.weight(1f))
-        if (driver != null) {
-            TextButton(onClick = { driver.recenter() }) { Text("Recenter pose") }
-            TextButton(onClick = stop) { Text("Stop") }
-        } else {
-            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Expressions") }
-            TextButton(onClick = {
-                renderer.yaw = 0f
-                renderer.pitch = 0f
-                renderer.zoom = 1f
-                surface.requestRender()
-            }) { Text("Reset view") }
-        }
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilterChip(selected = attention, onClick = { attention = !attention }, enabled = available,
-            label = { Text("3D FAHR attention") })
-        if (attention) {
-            Slider(opacity, { opacity = it },
-                Modifier.weight(1f).semantics { contentDescription = "Attention opacity" })
-            Text("${(opacity * 100).roundToInt()}%", fontSize = 13.sp)
-        }
-    }
-    if (attention) {
-        Text("Photo only · Warmer colors indicate higher attention. Gray areas are unmapped.",
-            color = Color(0xFF94A3B8), fontSize = 12.sp)
-    } else if (samples != null && !available) {
-        Text("No visible face surface in the attention crop.", fontSize = 12.sp)
-    }
-    if (driver != null) {
-        LiveMeshCamera(0f, stop, driver) { motion = it }
-    } else if (editing) {
-        Column {
-            expressionNames.forEachIndexed { index, label ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.width(88.dp), fontSize = 14.sp)
-                    Slider(weights[index], { value -> update(weights.copyOf().apply { this[index] = value }) },
-                        Modifier.weight(1f).semantics { contentDescription = label })
-                    Text("${(weights[index] * 100).roundToInt()}%", Modifier.width(46.dp),
-                        fontSize = 14.sp, textAlign = TextAlign.End)
-                }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(editor), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.widthIn(max = when {
+                animating -> 264.dp
+                editing -> 212.dp
+                expanded -> Dp.Infinity
+                else -> 342.dp
+            })
+                .fillMaxWidth().aspectRatio(1f)
+                .semantics { contentDescription = "Interactive 3D head" }
+                .pointerInput(surface, animating) {
+                    if (animating) return@pointerInput
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        renderer.yaw += pan.x * 180f / size.width
+                        renderer.pitch = (renderer.pitch + pan.y * 180f / size.height).coerceIn(-85f,85f)
+                        renderer.zoom = (renderer.zoom * zoom).coerceIn(0.65f, 4f)
+                        surface.requestRender()
+                    }
+                }) {
+                key(surface) { AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize()) }
             }
-            TextButton(onClick = { update(FloatArray(weights.size)) }) { Text("Reset expressions") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Wireframe", fontSize = 14.sp)
+            Spacer(Modifier.width(10.dp))
+            Switch(checked = wire, onCheckedChange = {
+                wire = it
+                renderer.wire = it
+                surface.requestRender()
+            })
+            Spacer(Modifier.weight(1f))
+            if (driver != null) {
+                TextButton(onClick = { driver.recenter() }) { Text("Recenter pose") }
+                TextButton(onClick = stop) { Text("Stop") }
+            } else {
+                TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Expressions") }
+                TextButton(onClick = {
+                    renderer.yaw = 0f
+                    renderer.pitch = 0f
+                    renderer.zoom = 1f
+                    surface.requestRender()
+                }) { Text("Reset view") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilterChip(selected = attention, onClick = { attention = !attention }, enabled = available,
+                label = { Text("3D FAHR attention") })
+            if (attention) {
+                Slider(opacity, { opacity = it },
+                    Modifier.weight(1f).semantics { contentDescription = "Attention opacity" })
+                Text("${(opacity * 100).roundToInt()}%", fontSize = 13.sp)
+            }
+        }
+        if (attention && !editing) {
+            Text("Photo only · Warmer colors indicate higher attention. Gray areas are unmapped.",
+                color = Color(0xFF94A3B8), fontSize = 12.sp)
+        } else if (samples != null && !available) {
+            Text("No visible face surface in the attention crop.", fontSize = 12.sp)
+        }
+        if (driver != null) {
+            LiveMeshCamera(0f, stop, driver) { motion = it }
+        } else if (editing) {
+            Column {
+                expressionNames.forEachIndexed { index, label ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.width(88.dp), fontSize = 14.sp)
+                        Slider(weights[index], { value -> update(weights.copyOf().apply { this[index] = value }) },
+                            Modifier.weight(1f).semantics { contentDescription = label })
+                        Text("${(weights[index] * 100).roundToInt()}%", Modifier.width(46.dp),
+                            fontSize = 14.sp, textAlign = TextAlign.End)
+                    }
+                }
+                TextButton(onClick = { update(FloatArray(weights.size)) }) { Text("Reset expressions") }
+            }
         }
     }
     MeshExportButtons(if (animating) neutral else head, active?.weights ?: weights)

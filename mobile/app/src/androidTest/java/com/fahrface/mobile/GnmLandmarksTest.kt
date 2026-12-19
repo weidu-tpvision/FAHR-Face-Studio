@@ -43,6 +43,19 @@ class GnmLandmarksTest {
         val mesh = GnmLandmarks.predict(context, image.asImageBitmap(), intArrayOf(281, 215, 446, 563))
         assertEquals(729 * 2, mesh.points.size)
         assertTrue(mesh.points.all { it.isFinite() })
+        val head = HeadReconstruction.fit(context, mesh.points)
+        assertEquals(17821 * 3, head.vertices.size)
+        assertEquals(35324 * 3, head.triangles.size)
+        assertTrue(head.triangles.all { it.toInt() in 0 until 17821 })
+        assertTrue(head.vertices.all { it.isFinite() })
+        android.util.Log.i("GNMFit", "Mean residual in pixels: rigid=${head.rigidErrorPx}, fitted=${head.meanErrorPx}")
+        assertTrue(head.meanErrorPx < head.rigidErrorPx)
+        assertTrue(head.meanErrorPx < 10)
+        // A different landmark shape must produce a different canonical head.
+        val wide = mesh.points.copyOf()
+        for (i in wide.indices step 2) wide[i] = 224f + 1.10f * (wide[i] - 224f)
+        val wider = HeadReconstruction.fit(context, wide)
+        assertTrue(head.vertices.indices.any { kotlin.math.abs(head.vertices[it]-wider.vertices[it]) > .001f })
         // Google Python Edge XXS reference on the same JPEG and YuNet box.
         // Tolerate small JPEG decoding and bilinear sampling differences.
         val expected = mapOf(

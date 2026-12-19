@@ -33,15 +33,19 @@ android {
         compose = true
     }
     androidResources {
-        noCompress += listOf("onnx", "tflite")
+        noCompress += listOf("onnx", "tflite", "bin")
     }
 }
 
 val verifyGnmAsset by tasks.registering {
     val model = layout.projectDirectory.file("src/main/assets/gnm_edge_xxs.tflite")
+    val head = layout.projectDirectory.file("src/main/assets/gnm_head_v4.bin")
     doLast {
         check(model.asFile.length() == 33_359_088L) {
             "Missing or incomplete Edge XXS model. Run python setup_gnm_android.py from the repository root."
+        }
+        check(head.asFile.length() == 9_409_058L) {
+            "Missing GNM Head basis. Run python setup_gnm_android.py from the repository root."
         }
     }
 }

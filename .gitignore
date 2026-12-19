@@ -38,3 +38,4 @@ Thumbs.db
 .gnm-viewer/
 static/gnm-live-assets/
 mobile/app/src/main/assets/gnm_edge_xxs.tflite
+mobile/app/src/main/assets/gnm_head_v4.bin

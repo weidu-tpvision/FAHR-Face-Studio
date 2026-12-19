@@ -44,6 +44,29 @@ class FaceMeshTabTest {
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         ui.onNodeWithText("Point opacity   0%").assertExists()
 
+        openTab("3D Head")
+        ui.waitUntil(60_000) {
+            ui.onAllNodesWithContentDescription("Interactive 3D head").fetchSemanticsNodes().isNotEmpty()
+        }
+        val viewer = ui.onNodeWithContentDescription("Interactive 3D head")
+        viewer.assertIsDisplayed()
+        viewer.performTouchInput { swipeLeft() }
+        ui.onNodeWithText("Reset view").performClick()
+        ui.onNode(isToggleable()).performClick().assertIsOn()
+        ui.onNode(isToggleable()).performClick().assertIsOff()
+        if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
+            viewer.performTouchInput {
+                swipe(center, center + androidx.compose.ui.geometry.Offset(width * .19f, 0f))
+            }
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.waitForIdle(500, 5000)
+            ui.activity.openFileOutput("head-test.png", 0).use {
+                automation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        openTab("729 points")
+        ui.onNodeWithText("729 landmarks").assertExists()
+
         // Opt in only on a test emulator configured with an emulated front camera.
         if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
             startSyntheticCamera()

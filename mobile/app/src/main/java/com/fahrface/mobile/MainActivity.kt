@@ -188,6 +188,7 @@ fun FAHRFaceMobileApp() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(SurfaceSlate)
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(
@@ -424,6 +425,9 @@ private fun FaceMeshTab(
     var failure by remember(face) { mutableStateOf<String?>(null) }
     var attempt by remember(face) { mutableIntStateOf(0) }
     var live by remember { mutableStateOf(false) }
+    var showHead by remember(mesh) { mutableStateOf(false) }
+    var head by remember(mesh) { mutableStateOf<FittedHead?>(null) }
+    var fitError by remember(mesh) { mutableStateOf<String?>(null) }
     var denied by remember { mutableStateOf(false) }
     val startCamera = rememberCameraAction(
         granted = { denied = false; live = true },
@@ -432,7 +436,8 @@ private fun FaceMeshTab(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Face Mesh", fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
-        Text("GNM  ·  Edge XXS", color = SkyAccent, fontSize = 13.sp)
+        Text(if (showHead && !live) "GNM  ·  Head v4" else "GNM  ·  Edge XXS",
+            color = SkyAccent, fontSize = 13.sp)
     }
     Button(
         onClick = { if (live) live = false else startCamera() },
@@ -485,6 +490,36 @@ private fun FaceMeshTab(
         } else {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("Mapping 729 points on device…", color = TextSecondary)
+        }
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilterChip(selected = !showHead, onClick = { showHead = false },
+            label = { Text("729 points") })
+        FilterChip(selected = showHead, onClick = { showHead = true },
+            label = { Text("3D Head") })
+    }
+    if (showHead) {
+        val fitted = head
+        if (fitted != null) {
+            HeadViewer(fitted)
+        } else {
+            LaunchedEffect(mesh) {
+                fitError = null
+                try {
+                    head = HeadReconstruction.fit(context, mesh.points)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fitError = e.message ?: "Could not fit the 3D head."
+                }
+            }
+            if (fitError == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Fitting GNM Head to 729 landmarks…", color = TextSecondary)
+            } else {
+                Text("3D head unavailable. $fitError", color = AmberWarn)
+            }
         }
         return
     }

@@ -216,7 +216,15 @@ The [`./mobile`](mobile/) directory contains a native **Kotlin + Jetpack Compose
 
 The native app uses ONNX Runtime for the existing detectors, age, attention and MAE models. Google LiteRT runs the bundled [GNM GLR v4 Edge XXS model](https://huggingface.co/google/glr-v4) on CPU. The APK requests no Internet permission. All model files are packaged at build time.
 
-Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. No 3D head model is required. In photo mode the interpreter is released after prediction and the current result is reused across tabs.
+Tap **Sample** or analyze a portrait, then open **Face Mesh**. Choose a face in group photos and adjust point opacity to compare with the crop. GNM predicts 729 two-dimensional positions on the selected face using an expanded 448 × 448 RGB crop. Points outside the crop are clipped. In photo mode the interpreter is released after prediction and the current result is reused across tabs.
+
+### Offline 3D head
+
+<img src="docs/pixel9-head.png" alt="Offline GNM Head reconstruction of the sample portrait on a Pixel 9 emulator" width="360" />
+
+Select **Face Mesh → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The live camera continues to show 2D landmarks.
+
+Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns an untextured mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
 
 ### Live front camera
 
@@ -232,9 +240,9 @@ This script wraps the PyTorch models with baked-in ImageNet normalization, 12-la
 
 ### 2. Prepare GNM and install the standalone APK
 
-Run the setup script on the build computer. It verifies the SHA-256 digest of the 33 MB Edge XXS asset, reusing the local desktop cache when available or downloading it from Google’s model repository. Like the ONNX weights, the model is excluded from Git. No desktop Python environment or model downloads are required on the phone.
+Run the setup script with Python and NumPy on the build computer. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates a 9.4 MB head asset containing the template, triangle indices, landmark correspondences and selected deformation components quantized to signed micrometres. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
 ```powershell
-python setup_gnm_android.py
+.\.venv\Scripts\python.exe setup_gnm_android.py
 cd mobile
 .\gradlew assembleDebug
 

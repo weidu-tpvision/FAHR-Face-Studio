@@ -168,8 +168,14 @@ object OnDeviceAiEngine {
             ExifInterface.TAG_ORIENTATION,
             ExifInterface.ORIENTATION_NORMAL
         )
+        return orient(rawBmp, orientation)
+    }
+
+    internal fun orient(rawBmp: Bitmap, orientation: Int): Bitmap {
         val matrix = Matrix()
         when (orientation) {
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(270f); matrix.postScale(-1f, 1f) }
             ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
             ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
@@ -217,6 +223,15 @@ object OnDeviceAiEngine {
 
     internal fun liveFaceBox(bmp: Bitmap, input: YuNetInput): IntArray? {
         val face = detectFacesYuNet(bmp, input).firstOrNull() ?: return null
+        return intArrayOf(face.x1.roundToInt(), face.y1.roundToInt(), face.w.roundToInt(), face.h.roundToInt())
+    }
+
+    internal fun singleFaceBox(context: Context, bmp: Bitmap): IntArray {
+        ensureYuNet(context)
+        val faces = detectFacesYuNet(bmp)
+        require(faces.isNotEmpty()) { "No face found. Try a smaller head turn." }
+        require(faces.size == 1) { "Choose a photo showing just one person." }
+        val face = faces.single()
         return intArrayOf(face.x1.roundToInt(), face.y1.roundToInt(), face.w.roundToInt(), face.h.roundToInt())
     }
 

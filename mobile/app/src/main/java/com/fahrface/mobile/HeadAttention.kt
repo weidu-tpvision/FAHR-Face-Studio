@@ -5,18 +5,15 @@ import android.graphics.Matrix
 import kotlin.math.floor
 
 /** Original GNM crop coordinates, camera depths in metres and facial surface membership. */
-internal class HeadProjection(val xy: FloatArray, val depth: FloatArray, val surface: ByteArray) {
+internal class HeadProjection(val xy: FloatArray, val depth: FloatArray, val surface: ByteArray,
+                              val facing: FloatArray = FloatArray(depth.size) { 1f }) {
     fun sample(
         triangles: ShortArray, cropToImage: Matrix, imageToCrop: Matrix,
         width: Int, height: Int, heatmap: Bitmap
     ): IntArray {
         // Model pixel zero is the center of the first Android bitmap pixel.
-        val uv = FloatArray(xy.size) { xy[it] + .5f }
-        cropToImage.mapPoints(uv)
-        val valid = BooleanArray(depth.size) { i ->
-            surface[i].toInt() != 0 && depth[i] > 0f &&
-                uv[2*i] >= 0 && uv[2*i] < width && uv[2*i+1] >= 0 && uv[2*i+1] < height
-        }
+        val uv = imagePoints(cropToImage)
+        val valid = inFrame(uv, width, height)
         imageToCrop.mapPoints(uv)
         excludeOccluded(uv, triangles, valid)
         val pixels = IntArray(heatmap.width * heatmap.height)
@@ -30,9 +27,17 @@ internal class HeadProjection(val xy: FloatArray, val depth: FloatArray, val sur
         }
     }
 
+    fun imagePoints(cropToImage: Matrix) =
+        FloatArray(xy.size) { xy[it] + .5f }.also { cropToImage.mapPoints(it) }
+
+    fun inFrame(uv: FloatArray, width: Int, height: Int) = BooleanArray(depth.size) { i ->
+        surface[i].toInt() != 0 && depth[i] > 0f &&
+            uv[2*i] >= 0 && uv[2*i] < width && uv[2*i+1] >= 0 && uv[2*i+1] < height
+    }
+
     // Bin candidate vertices, then test each at its exact projection against all
     // overlapping triangles, including occluders outside the facial surface mask.
-    private fun excludeOccluded(uv: FloatArray, triangles: ShortArray, valid: BooleanArray) {
+    fun excludeOccluded(uv: FloatArray, triangles: ShortArray, valid: BooleanArray) {
         val size = 32
         fun tile(value: Float) = floor(value * size).toInt()
         val bins = IntArray(size * size) { -1 }

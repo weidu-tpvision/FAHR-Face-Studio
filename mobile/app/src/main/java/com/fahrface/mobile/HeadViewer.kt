@@ -1,6 +1,8 @@
 package com.fahrface.mobile
 
+import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -29,7 +31,8 @@ import javax.microedition.khronos.opengles.GL10
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?, expanded: Boolean, stop: () -> Unit) {
+internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?, texture: HeadTexture?,
+                        expanded: Boolean, stop: () -> Unit) {
     val context = LocalContext.current
     val neutral = remember(head) { head.neutral() }
     val renderer = remember(head) { HeadRenderer(head, neutral) }
@@ -50,6 +53,8 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?
         if (attention && available && samples != null && opacity > 0) Overlay(samples, opacity) else null
     }
     var wire by remember(head) { mutableStateOf(false) }
+    var textured by remember(head) { mutableStateOf(true) }
+    val photo = if (textured && !wire) texture else null
     var editing by remember(head) { mutableStateOf(false) }
     var weights by remember(head) { mutableStateOf(renderer.weights) }
     val driver = remember(head, animating) { if (animating) FaceMotionTracker(neutral) else null }
@@ -57,7 +62,8 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?
     val resting = remember { FaceMotion(0f, 0f, 0f, FloatArray(expressionNames.size)) }
     val active = if (animating) motion ?: resting else null
     SideEffect {
-        if (renderer.motion !== active || renderer.overlay !== overlay) {
+        if (renderer.motion !== active || renderer.overlay !== overlay || renderer.photo !== photo) {
+            renderer.photo = photo
             renderer.overlay = overlay
             renderer.motion = active
             surface.requestRender()
@@ -118,16 +124,21 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilterChip(selected = photo != null, onClick = { textured = !textured },
+                enabled = texture != null && !wire, label = { Text("Photo texture") })
             FilterChip(selected = attention, onClick = { attention = !attention }, enabled = available,
                 label = { Text("3D FAHR attention") })
-            if (attention) {
+        }
+        if (attention) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Opacity", fontSize = 13.sp)
                 Slider(opacity, { opacity = it },
                     Modifier.weight(1f).semantics { contentDescription = "Attention opacity" })
                 Text("${(opacity * 100).roundToInt()}%", fontSize = 13.sp)
             }
         }
         if (attention && !editing) {
-            Text("Photo only · Warmer colors indicate higher attention. Gray areas are unmapped.",
+            Text("Warmer colors indicate higher attention within the aligned face crop.",
                 color = Color(0xFF94A3B8), fontSize = 12.sp)
         } else if (samples != null && !available) {
             Text("No visible face surface in the attention crop.", fontSize = 12.sp)
@@ -152,7 +163,8 @@ internal fun HeadViewer(head: FittedHead, animating: Boolean, samples: IntArray?
     MeshExportButtons(if (animating) neutral else head, active?.weights ?: weights)
     if (!animating) Text("Drag to rotate · Pinch to zoom", color = Color(0xFF67E8F9), fontSize = 14.sp)
     Text("17,821 vertices · 35,324 triangles · Offline", fontSize = 12.sp)
-    Text("Estimated from one photo. Depth and hidden features are inferred.",
+    Text(if (head.projections.size == 1) "Estimated from one photo. Depth and hidden features are inferred."
+        else "Fitted to ${head.projections.size} photos. Attention uses the front photo only.",
         color = Color(0xFF94A3B8), fontSize = 12.sp)
 }
 
@@ -165,6 +177,17 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
     @Volatile var pitch = 0f
     @Volatile var zoom = 1f
     @Volatile var wire = false
+    @Volatile var photo: HeadTexture? = null
+    private val solid = floatArrayOf(.65f,.73f,.84f,1f)
+    private val enamel = floatArrayOf(.83f,.80f,.76f,1f)
+    private val skin = direct(head.triangles.size * 2).asShortBuffer()
+    private val inner = direct(head.triangles.size * 2).asShortBuffer()
+    private var uploadedPhoto: Bitmap? = null
+    private val textureId = IntArray(1)
+    private val corners = direct(head.atlas.indices.size * 12).asFloatBuffer()
+    private val uv = direct(head.atlas.uv.size * 4).asFloatBuffer().apply {
+        put(head.atlas.uv).rewind()
+    }
 
     private val positions = direct(head.vertices.size * 4).asFloatBuffer()
     private val normals = direct(head.vertices.size * 4).asFloatBuffer()
@@ -183,8 +206,11 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         val t = head.triangles
         triangles.put(t).rewind()
         for (i in t.indices step 3) {
+            (if (t[i] < 12466) skin else inner).put(t, i, 3)
             for (j in 0..2) edges.put(t[i+j]).put(t[i+(j+1)%3])
         }
+        skin.flip()
+        inner.flip()
         edges.rewind()
     }
 
@@ -193,11 +219,44 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         if (rendered === current) return
         val p = (if (frame == null) head else neutral).blend(current)
         positions.put(p).rewind()
+        corners.clear()
+        for (index in head.atlas.indices) {
+            val i = index * 3
+            corners.put(p[i]).put(p[i+1]).put(p[i+2])
+        }
+        corners.rewind()
         normals.put(vertexNormals(p, head.triangles)).rewind()
         rendered = current
     }
 
-    // A second pass preserves the shaded base and leaves unmapped vertices transparent.
+    // Blend premultiplied texture over the solid head, before the attention pass.
+    private fun drawPhoto(gl: GL10, bitmap: Bitmap) = with(gl) {
+        glEnable(GL10.GL_TEXTURE_2D)
+        glBindTexture(GL10.GL_TEXTURE_2D, textureId[0])
+        if (uploadedPhoto !== bitmap) {
+            GLUtils.texImage2D(GL10.GL_TEXTURE_2D, 0, bitmap, 0)
+            glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MIN_FILTER, GL10.GL_LINEAR.toFloat())
+            glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MAG_FILTER, GL10.GL_LINEAR.toFloat())
+            uploadedPhoto = bitmap
+        }
+        glDisable(GL10.GL_LIGHTING)
+        glColor4f(1f, 1f, 1f, 1f)
+        glEnableClientState(GL10.GL_TEXTURE_COORD_ARRAY)
+        glTexCoordPointer(2, GL10.GL_FLOAT, 0, uv)
+        glDisableClientState(GL10.GL_NORMAL_ARRAY)
+        glVertexPointer(3, GL10.GL_FLOAT, 0, corners)
+        glDepthFunc(GL10.GL_EQUAL)
+        glEnable(GL10.GL_BLEND)
+        glBlendFunc(GL10.GL_ONE, GL10.GL_ONE_MINUS_SRC_ALPHA)
+        glDrawArrays(GL10.GL_TRIANGLES, 0, head.atlas.indices.size)
+        glDisable(GL10.GL_BLEND)
+        glDepthFunc(GL10.GL_LESS)
+        glVertexPointer(3, GL10.GL_FLOAT, 0, positions)
+        glEnableClientState(GL10.GL_NORMAL_ARRAY)
+        glDisableClientState(GL10.GL_TEXTURE_COORD_ARRAY)
+        glDisable(GL10.GL_TEXTURE_2D)
+    }
+
     private fun drawAttention(gl: GL10, layer: Overlay) = with(gl) {
         if (uploaded !== layer) {
             colors.clear()
@@ -224,6 +283,8 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
     }
 
     override fun onSurfaceCreated(gl: GL10, config: EGLConfig) = with(gl) {
+        uploadedPhoto = null
+        glGenTextures(1, textureId, 0)
         glClearColor(0.025f, 0.045f, 0.09f, 1f)
         glEnable(GL10.GL_DEPTH_TEST)
         glEnableClientState(GL10.GL_VERTEX_ARRAY)
@@ -234,8 +295,6 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         glLightfv(GL10.GL_LIGHT0, GL10.GL_POSITION, floatArrayOf(-0.45f,0.65f,1f,0f),0)
         glLightfv(GL10.GL_LIGHT0, GL10.GL_AMBIENT, floatArrayOf(.20f,.23f,.27f,1f),0)
         glLightfv(GL10.GL_LIGHT0, GL10.GL_DIFFUSE, floatArrayOf(.78f,.78f,.78f,1f),0)
-        glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE,
-            floatArrayOf(.65f,.73f,.84f,1f),0)
     }
 
     override fun onSurfaceChanged(gl: GL10, width: Int, height: Int) {
@@ -270,7 +329,17 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
             glEnable(GL10.GL_POLYGON_OFFSET_FILL)
             glPolygonOffset(1f,1f)
         } else glEnable(GL10.GL_LIGHTING)
-        glDrawElements(GL10.GL_TRIANGLES, triangles.capacity(), GL10.GL_UNSIGNED_SHORT, triangles)
+        val layer = if (showLines) null else photo
+        if (layer == null) {
+            glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, solid, 0)
+            glDrawElements(GL10.GL_TRIANGLES, triangles.capacity(), GL10.GL_UNSIGNED_SHORT, triangles)
+        } else {
+            glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, layer.skin, 0)
+            glDrawElements(GL10.GL_TRIANGLES, skin.limit(), GL10.GL_UNSIGNED_SHORT, skin)
+            glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, enamel, 0)
+            glDrawElements(GL10.GL_TRIANGLES, inner.limit(), GL10.GL_UNSIGNED_SHORT, inner)
+            drawPhoto(gl, layer.bitmap)
+        }
         overlay?.let { drawAttention(gl, it) }
         if (showLines) {
             glDisable(GL10.GL_POLYGON_OFFSET_FILL)

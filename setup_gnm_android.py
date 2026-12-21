@@ -56,6 +56,20 @@ def build_head():
     mask = np.zeros(len(vertices), dtype=np.uint8)
     mask[np.asarray(surface)] = 1
     assert 0 < mask.sum() < len(vertices)
+    # Keep Google's per-corner UV seams. The facial skin leaves the left
+    # strip empty, so the two overlapping eye tiles can live there.
+    from gnm.shape.gnm_udim import UdimTile
+    tiles = geometry.triangle_udim_tiles
+    # HeadRenderer splits the shaded skin from eyes and teeth at this vertex.
+    assert np.array_equal(geometry.vertex_group_mask("skin"), np.arange(len(vertices)) < 12466)
+    eyes = (UdimTile.LEFT_EYE_EXTERIOR, UdimTile.RIGHT_EYE_EXTERIOR)
+    keep = np.isin(tiles, [UdimTile.SKIN, *eyes]) & mask[faces].any(axis=1)
+    uv = geometry.triangle_uvs[keep].astype("<f4")
+    assert np.array_equal(geometry.triangles, faces)
+    assert uv[tiles[keep] == UdimTile.SKIN, :, 0].min() > .21
+    for i, tile in enumerate(eyes):
+        uv[tiles[keep] == tile] = uv[tiles[keep] == tile] * .20 + [.005, .25 * i]
+    assert np.all((uv >= 0) & (uv <= 1))
     dest = DEST.with_name("gnm_head_v4.bin")
     with dest.open("wb") as out:
         out.write(struct.pack("<4s4I", b"GNM4", len(vertices), len(faces), len(indices), len(modes)))
@@ -66,6 +80,9 @@ def build_head():
         np.rint(modes.transpose(1, 0, 2) * 1e6).astype("<i2").tofile(out)
         targets.astype("<f4").tofile(out)
         mask.tofile(out)
+        out.write(struct.pack("<I", int(keep.sum())))
+        faces[keep].tofile(out)
+        uv.tofile(out)
     print(f"Built {dest.name} ({dest.stat().st_size:,} bytes)")
 
 

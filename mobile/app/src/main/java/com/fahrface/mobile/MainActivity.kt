@@ -100,6 +100,7 @@ fun FAHRFaceMobileApp() {
 
     val activeFace = analysisResult?.faces?.getOrNull(selectedFaceIdx)
     var mesh by remember(analysisResult, activeFace) { mutableStateOf<GnmMesh?>(null) }
+    var sides by remember(analysisResult, activeFace) { mutableStateOf(SidePhotos()) }
 
     fun triggerAnalysis(bytes: ByteArray, detector: String = selectedDetector, sample: Boolean = false) {
         val request = ++requestId
@@ -263,6 +264,7 @@ fun FAHRFaceMobileApp() {
                             { triggerMae() }, expanded, toggle)
                         3 -> if (!isLoading) {
                             FaceMeshTab(analysisResult, selectedFaceIdx, mesh,
+                                sides = sides, setSides = { sides = it },
                                 onMesh = { mesh = it }, onScan = { selectedTab = 0 },
                                 expanded = expanded, toggle = toggle)
                         }
@@ -292,6 +294,7 @@ private fun rememberCameraAction(granted: () -> Unit, denied: () -> Unit): () ->
 @Composable
 private fun FaceMeshTab(
     result: AnalyzeResult?, index: Int, mesh: GnmMesh?,
+    sides: SidePhotos, setSides: (SidePhotos) -> Unit,
     onMesh: (GnmMesh) -> Unit, onScan: () -> Unit,
     expanded: Boolean, toggle: () -> Unit
 ) {
@@ -304,8 +307,9 @@ private fun FaceMeshTab(
     var live by remember { mutableStateOf(false) }
     var animating by remember(mesh, face) { mutableStateOf(false) }
     var showHead by remember(mesh) { mutableStateOf(false) }
-    var head by remember(mesh) { mutableStateOf<FittedHead?>(null) }
-    var fitError by remember(mesh) { mutableStateOf<String?>(null) }
+    var photosOpen by remember(mesh) { mutableStateOf(false) }
+    var head by remember(mesh, sides) { mutableStateOf<FittedHead?>(null) }
+    var fitError by remember(mesh, sides) { mutableStateOf<String?>(null) }
     var denied by remember { mutableStateOf(false) }
     val startCamera = rememberCameraAction(
         granted = { denied = false; if (showHead) animating = true else live = true },
@@ -377,8 +381,18 @@ private fun FaceMeshTab(
             label = { Text("729 points") })
         FilterChip(modifier = Modifier.weight(1f), selected = showHead, onClick = { showHead = true },
             label = { Text("3D Head") })
+        if (showHead && !animating) {
+            AssistChip(onClick = { photosOpen = true }, label = { Text("Photos · ${1+sides.views.size}") })
+        }
     }
     if (showHead) {
+        if (photosOpen) HeadPhotos(mesh.crop, sides, { photosOpen = false }) {
+            setSides(it)
+            photosOpen = false
+        }
+        val photos = remember(mesh, sides, image) {
+            listOf(PhotoView(mesh.points, mesh.cropToImage, image.asAndroidBitmap())) + sides.views
+        }
         val fitted = head
         if (fitted != null) {
             var samples by remember(fitted, face) { mutableStateOf<IntArray?>(null) }
@@ -389,12 +403,17 @@ private fun FaceMeshTab(
                         image.width, image.height, map.asAndroidBitmap())
                 }
             }
-            HeadViewer(fitted, animating, samples, expanded) { animating = false }
+            val texture by produceState<HeadTexture?>(null, fitted, image) {
+                value = withContext(Dispatchers.Default) {
+                    fitted.atlas.bake(fitted, photos)
+                }
+            }
+            HeadViewer(fitted, animating, samples, texture, expanded) { animating = false }
         } else {
-            LaunchedEffect(mesh) {
+            LaunchedEffect(photos) {
                 fitError = null
                 try {
-                    head = HeadReconstruction.fit(context, mesh.points)
+                    head = HeadReconstruction.fitViews(context, photos.map { it.points })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -403,9 +422,13 @@ private fun FaceMeshTab(
             }
             if (fitError == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Fitting GNM Head to 729 landmarks…", color = TextSecondary)
+                Text(if (photos.size == 1) "Fitting GNM Head to 729 landmarks…"
+                    else "Fitting one head to ${photos.size} photos…", color = TextSecondary)
             } else {
                 Text("3D head unavailable. $fitError", color = AmberWarn)
+                if (sides.views.isNotEmpty()) TextButton(onClick = { setSides(SidePhotos()) }) {
+                    Text("Use front only")
+                }
             }
         }
         return

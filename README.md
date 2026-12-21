@@ -266,13 +266,24 @@ Tap **Sample** or analyze a portrait, then open **3D Studio**. Choose a face in 
 
 Select **3D Studio → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The camera button follows the selected mode.
 
-Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns an untextured mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
+Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns a mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
+
+#### Fit from one to three photos
+
+The portrait selected in **Analyze** is the front view. In **3D Studio → 3D Head**, tap **Photos · 1** to add a left view, a right view or both from the gallery. Tap **Use 2 photos** or **Use 3 photos** to rebuild. Reopen **Photos** to replace or remove views. Removing both restores **Use front only**. Selecting another face or analyzing a new portrait clears the side views.
+
+Use the same person in all photos. Keep the lighting and expression consistent and turn about 30–45° to either side. Each side photo must contain one detectable face. The app does not check identity. The offline fitter shares 48 shape coefficients across the photos and estimates separate expressions and camera poses. The front photo supplies the initial expression and the FAHR attention overlay.
+
+**Photo texture** starts enabled. Android uses Google’s GNM triangle UVs to blend visible facial skin and outer eyes into one 1024 × 1024 texture. It favors the most direct view of each surface, with extra weight on the front portrait. The texture follows expression changes and stays in memory. Tap the chip to compare with the solid mesh. Wireframe hides the texture temporarily. Unseen areas retain solid shading. Glasses, hair, lighting changes and differences in expression can produce visible seams or doubled details.
+
+<img src="docs/pixel9-texture.png" alt="Photo texture on the sample portrait" width="300" />
+<img src="docs/pixel9-texture-profile.png" alt="Profile view showing the transition to shaded skin" width="300" />
 
 ### Offline 3D FAHR attention
 
 <img src="docs/pixel9-attention.png" alt="FAHR attention projected onto a rotated GNM head at 80% opacity on the Pixel 9 emulator" width="360" />
 
-Open **3D Studio → 3D Head**, tap **3D FAHR attention** and drag the opacity slider. Compare the result with **Explain** for the same face. Warm colors indicate higher relative attention in the analyzed photo. Gray areas have no mapped value. The original 7×7 rollout is interpolated for display and cannot explain what caused a particular age estimate.
+Open **3D Studio → 3D Head**, tap **3D FAHR attention** and drag the opacity slider. Compare the result with **Explain** for the same face. Warm colors indicate higher relative attention in the analyzed photo. Areas outside the mapping keep their original appearance. The original 7×7 rollout is interpolated for display and cannot explain what caused a particular age estimate.
 
 The viewer projects the fitted mesh through the original camera pose and eye-aligned crop, excludes hidden surfaces and samples the same Turbo colors as the 2D tab. Alignment is approximate near silhouettes and for large head turns. The colors follow the mesh during expression edits and live animation. The phone never runs FAHR on live frames. OBJ and GLB exports omit the overlay.
 
@@ -309,7 +320,7 @@ This script wraps the PyTorch models with baked-in ImageNet normalization, 12-la
 
 ### 2. Prepare GNM and install the standalone APK
 
-On the build computer, use the two uv commands under [Optional desktop face mesh and 3D head](#optional-desktop-face-mesh-and-3d-head) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates a 10.7 MB head asset containing the template, triangle indices, landmark correspondences, a facial surface mask, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
+On the build computer, use the two uv commands under [Optional desktop face mesh and 3D head](#optional-desktop-face-mesh-and-3d-head) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates a 11 MB head asset containing the template, packed UV coordinates, triangle indices, landmark correspondences, a facial surface mask, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
 ```powershell
 .\.venv-gnm\Scripts\python.exe setup_gnm_android.py
 cd mobile

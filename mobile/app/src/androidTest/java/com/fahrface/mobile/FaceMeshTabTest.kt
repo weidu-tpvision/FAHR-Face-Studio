@@ -18,7 +18,7 @@ class FaceMeshTabTest {
     private fun captureSample(name: String) {
         if (InstrumentationRegistry.getArguments().getString("syntheticCamera") != "true") return
         ui.waitForIdle()
-        val capture = if (name in listOf("head", "attention", "expression", "animation")) {
+        val capture = if (name in listOf("head", "attention", "expression", "animation", "texture", "turned", "smile")) {
             // The OpenGL head is rendered on a separate SurfaceView.
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             automation.waitForIdle(500, 5000)
@@ -57,6 +57,95 @@ class FaceMeshTabTest {
         ui.waitUntil(60_000) {
             ui.onAllNodesWithText("Looking for a face…").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test fun addReplaceAndRemoveSidePhotos() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val sample = java.io.File(context.cacheDir, "side-view-test.jpg")
+        context.assets.open("sample_face.jpg").use { input ->
+            sample.outputStream().use { output -> input.copyTo(output) }
+        }
+        // Stub only the external gallery. Exercise decoding, detection and refitting.
+        val result = android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,
+            android.content.Intent().setData(android.net.Uri.fromFile(sample)))
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_GET_CONTENT).apply {
+            addDataType("image/*")
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        }
+        val monitor = instrumentation.addMonitor(filter, result, true)
+        try {
+            ui.waitUntil(120_000) {
+                ui.onAllNodesWithText("Age difference").fetchSemanticsNodes().isNotEmpty()
+            }
+            openTab("3D Studio")
+            ui.waitUntil(30_000) { ui.onAllNodesWithText("3D Head").fetchSemanticsNodes().isNotEmpty() }
+            openTab("3D Head")
+            fun waitForTexture() = ui.waitUntil(60_000) {
+                ui.onAllNodes(hasText("Photo texture") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+            }
+            fun choose(label: String, confirm: String) {
+                val before = monitor.hits
+                ui.onNodeWithText(label).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                ui.waitUntil(10_000) { monitor.hits > before }
+                try {
+                    ui.waitUntil(60_000) {
+                        ui.onAllNodes(hasText(confirm) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                    }
+                } catch (e: ComposeTimeoutException) {
+                    throw AssertionError("$label failed: " + ui.onNode(isDialog()).printToString(), e)
+                }
+            }
+            waitForTexture()
+            openTab("Photos · 1")
+            choose("Add right photo", "Use 2 photos")
+            openTab("Use 2 photos")
+            waitForTexture()
+            openTab("Photos · 2")
+            choose("Add left photo", "Use 3 photos")
+            choose("Replace right", "Use 3 photos")
+            openTab("Use 3 photos")
+            waitForTexture()
+            openTab("Photos · 3")
+            ui.onAllNodesWithText("Remove")[0].performClick()
+            openTab("Remove")
+            openTab("Use front only")
+            waitForTexture()
+            ui.onNodeWithText("Photos · 1").assertExists()
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            sample.delete()
+        }
+    }
+
+    @Test fun texturedHead() {
+        ui.waitUntil(120_000) {
+            ui.onAllNodesWithText("Age difference").fetchSemanticsNodes().isNotEmpty()
+        }
+        openTab("3D Studio")
+        ui.waitUntil(30_000) { ui.onAllNodesWithText("3D Head").fetchSemanticsNodes().isNotEmpty() }
+        openTab("3D Head")
+        ui.waitUntil(60_000) {
+            ui.onAllNodes(hasText("Photo texture") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val texture = ui.onNodeWithText("Photo texture")
+        openTab("Photos · 1")
+        ui.onNodeWithText("Add left photo").assertIsEnabled()
+        ui.onNodeWithText("Add right photo").assertIsEnabled()
+        openTab("Use front only")
+        texture.performScrollTo().performClick().assertIsNotSelected()
+        texture.performClick().assertIsSelected()
+        captureSample("texture")
+        ui.onNodeWithContentDescription("Interactive 3D head").performTouchInput {
+            swipe(center, center + androidx.compose.ui.geometry.Offset(width * .19f, 0f))
+        }
+        captureSample("turned")
+        openTab("Reset view")
+        openTab("Expressions")
+        ui.onNodeWithContentDescription("Smile").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        texture.assertIsSelected()
+        captureSample("smile")
     }
 
     @Test fun sampleWorksAcrossAllFourTabs() {

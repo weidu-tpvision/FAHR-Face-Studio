@@ -9,6 +9,56 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GnmLandmarksTest {
+    @Test fun sharedShapeAndThreeViewTexture() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = context.assets.open("sample_face.jpg").use { BitmapFactory.decodeStream(it) }
+        val prepared = prepareSide(context, image)
+        assertEquals(896, prepared.photo.width)
+        val reference = HeadReconstruction.fit(context, prepared.points)
+        // Generate observations with known yaw, and one distinct color per camera.
+        fun view(yaw: Double, color: Int): PhotoView {
+            val c = kotlin.math.cos(yaw)
+            val s = kotlin.math.sin(yaw)
+            val p = reference.vertices
+            val points = FloatArray(2 * reference.landmarkIds.size)
+            for ((i, id) in reference.landmarkIds.withIndex()) {
+                val x = p[3*id]
+                val y = p[3*id+1] - .27
+                val z = p[3*id+2] - .12
+                val scale = 896 / (.58 + s*x - c*z)
+                points[2*i] = (224 + scale*(c*x+s*z)).toFloat()
+                points[2*i+1] = (224 - scale*y).toFloat()
+            }
+            val photo = android.graphics.Bitmap.createBitmap(448,448,android.graphics.Bitmap.Config.ARGB_8888)
+            photo.eraseColor(color)
+            return PhotoView(points, android.graphics.Matrix(), photo)
+        }
+        val photos = listOf(view(0.0, android.graphics.Color.RED), view(-.6, android.graphics.Color.GREEN),
+            view(.6, android.graphics.Color.BLUE))
+        val two = HeadReconstruction.fitViews(context, photos.take(2).map { it.points })
+        assertEquals(2, two.projections.size)
+        val three = HeadReconstruction.fitViews(context, photos.map { it.points })
+        assertEquals(3, three.projections.size)
+        assertFalse(two.vertices.contentEquals(three.vertices))
+        for ((i, camera) in three.projections.withIndex()) {
+            val expected = photos[i].points
+            val error = three.landmarkIds.mapIndexed { j, id ->
+                kotlin.math.hypot(camera.xy[2*id] - expected[2*j], camera.xy[2*id+1] - expected[2*j+1])
+            }.average()
+            assertTrue("View $i residual $error", error < 4)
+        }
+        val atlas = checkNotNull(three.atlas.bake(three, photos)).bitmap
+        val counts = IntArray(3)
+        for (y in 0 until 1024 step 2) for (x in 0 until 1024 step 2) {
+            val rgb = atlas.getPixel(x,y)
+            if (rgb ushr 24 < 200) continue
+            for (i in 0..2) if (((rgb ushr (8*i)) and 255) > 145) counts[i]++
+        }
+        assertTrue(counts.contentToString(), counts.all { it > 100 })
+        assertTrue(runCatching { HeadReconstruction.fitViews(context, List(4) { prepared.points }) }
+            .exceptionOrNull() is IllegalArgumentException)
+    }
+
     @Test fun liveTrackingFollowsMirroredMotionAndReacquires() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val image = context.assets.open("sample_face.jpg").use { BitmapFactory.decodeStream(it) }

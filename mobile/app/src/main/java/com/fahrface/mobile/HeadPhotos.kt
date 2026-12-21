@@ -10,6 +10,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,11 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 internal data class SidePhotos(val left: PhotoView? = null, val right: PhotoView? = null) {
@@ -73,13 +78,20 @@ internal fun HeadPhotos(front: ImageBitmap, current: SidePhotos, dismiss: () -> 
     var pickingLeft by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
+    var camera by remember { mutableStateOf(false) }
+    var processing by remember { mutableStateOf<Job?>(null) }
+    val startCamera = rememberCameraAction(
+        granted = { camera = true },
+        denied = { error = "Allow camera access in Settings or choose a photo." }
+    )
+    fun load(read: suspend () -> PhotoView) {
+        processing = scope.launch {
             busy = true
             error = null
             try {
-                val view = readSide(context, uri)
+                val view = read()
                 draft = if (pickingLeft) draft.copy(left = view) else draft.copy(right = view)
+                camera = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -89,9 +101,20 @@ internal fun HeadPhotos(front: ImageBitmap, current: SidePhotos, dismiss: () -> 
             }
         }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) load { readSide(context, uri) }
+    }
+    if (camera) {
+        SideCamera(pickingLeft, busy, error, cancel = {
+            processing?.cancel()
+            camera = false
+            error = null
+        }, retry = { error = null }, accept = { photo -> load { prepareSide(context, photo) } })
+        return
+    }
     AlertDialog(onDismissRequest = dismiss, title = { Text("Head photos · ${1+draft.views.size}/3") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Use the same person, expression and lighting. Add either side or both, turning about 30–45°.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(front, "Front photo", Modifier.size(60.dp))
@@ -100,16 +123,27 @@ internal fun HeadPhotos(front: ImageBitmap, current: SidePhotos, dismiss: () -> 
                 for (left in listOf(true, false)) {
                     val label = if (left) "left" else "right"
                     val view = if (left) draft.left else draft.right
+                    HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (view != null) Image(view.photo.asImageBitmap(), "$label photo", Modifier.size(60.dp))
-                        OutlinedButton(enabled = !busy, onClick = {
-                            pickingLeft = left
-                            picker.launch("image/*")
-                        }) { Text(if (view == null) "Add $label photo" else "Replace $label") }
+                        if (view != null) Image(view.photo.asImageBitmap(), "$label photo", Modifier.size(48.dp))
+                        Text(if (left) "Left view" else "Right view", Modifier.weight(1f).padding(start = 6.dp))
                         if (view != null) TextButton(enabled = !busy, onClick = {
                             draft = if (left) draft.copy(left = null) else draft.copy(right = null)
                             error = null
                         }) { Text("Remove") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            pickingLeft = left
+                            error = null
+                            startCamera()
+                        }, modifier = Modifier.weight(1f).semantics { contentDescription = "Take $label photo" },
+                            contentPadding = PaddingValues(6.dp)) { Text("Take photo") }
+                        OutlinedButton(enabled = !busy, onClick = {
+                            pickingLeft = left
+                            picker.launch("image/*")
+                        }, modifier = Modifier.weight(1f).semantics { contentDescription = "Choose $label photo" },
+                            contentPadding = PaddingValues(6.dp)) { Text("Choose photo") }
                     }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

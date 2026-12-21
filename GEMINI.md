@@ -60,6 +60,8 @@ It provides:
 
 See the [project structure](README.md#project-structure) for the web and Android source files.
 
+Each side slot accepts a file or a guided still. `static/gnm-camera.js` uses browser media streams and `SideCamera.kt` uses CameraX. Both show a mirrored guide with a three-second timer and review the unmirrored image. The angle cue is visual. Only **Use photo** replaces the side selection. Mobile browsers without live preview can request the native camera through a file input with `capture="user"`. Keep preview frames local and release the camera on capture, cancellation and backgrounding.
+
 - **Input contract.** The selected face in Analyze supplies the front view. Either side slot can be filled independently. Changing the selected subject clears the side views. Each side photo must show one detectable face. The app does not verify identity. The front portrait supplies the initial expression and the only FAHR attention map.
 - **Web API.** Both layouts use `static/gnm.js`. The client sends `POST /api/gnm/head` with front bounding box query parameters `x,y,w,h`, a multipart `file` and up to two repeated `sides` fields. The limit is 20 MB per file. `/api/gnm/landmarks` accepts only the front image. `gnm_api.py` runs one job at a time in a temporary directory, invokes the isolated worker and returns HTTP 409 when busy.
 - **Web fitting.** `gnm_worker.py` uses YuNet for side views, fits equal-sized letterboxed frames, then maps cameras back into photo coordinates. `gnm_fit.py` initializes from Edge XXS landmarks, ViT Large regression and PnP. Google's `FirstOrderFitter` uses `single_image_preset()` for one view and `same_person_preset()` for two or three. Identity is shared while pose and expression vary by photo.

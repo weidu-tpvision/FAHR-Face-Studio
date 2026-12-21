@@ -86,7 +86,7 @@ class FaceMeshTabTest {
             }
             fun choose(label: String, confirm: String) {
                 val before = monitor.hits
-                ui.onNodeWithText(label).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                ui.onNodeWithContentDescription(label).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
                 ui.waitUntil(10_000) { monitor.hits > before }
                 try {
                     ui.waitUntil(60_000) {
@@ -98,12 +98,12 @@ class FaceMeshTabTest {
             }
             waitForTexture()
             openTab("Photos · 1")
-            choose("Add right photo", "Use 2 photos")
+            choose("Choose right photo", "Use 2 photos")
             openTab("Use 2 photos")
             waitForTexture()
             openTab("Photos · 2")
-            choose("Add left photo", "Use 3 photos")
-            choose("Replace right", "Use 3 photos")
+            choose("Choose left photo", "Use 3 photos")
+            choose("Choose right photo", "Use 3 photos")
             openTab("Use 3 photos")
             waitForTexture()
             openTab("Photos · 3")
@@ -130,8 +130,25 @@ class FaceMeshTabTest {
         }
         val texture = ui.onNodeWithText("Photo texture")
         openTab("Photos · 1")
-        ui.onNodeWithText("Add left photo").assertIsEnabled()
-        ui.onNodeWithText("Add right photo").assertIsEnabled()
+        for (side in listOf("left", "right")) {
+            ui.onNodeWithContentDescription("Choose $side photo").assertIsEnabled()
+            val take = ui.onNodeWithContentDescription("Take $side photo").assertIsEnabled()
+            if (InstrumentationRegistry.getArguments().getString("syntheticCamera") == "true") {
+                take.performScrollTo().performClick()
+                ui.onNodeWithText("Turn to your $side").assertExists()
+                ui.waitUntil(30_000) {
+                    ui.onAllNodesWithText("Capture in 3s").fetchSemanticsNodes().isNotEmpty()
+                }
+                openTab("Capture in 3s")
+                ui.waitUntil(30_000) {
+                    ui.onAllNodesWithText("Use photo").fetchSemanticsNodes().isNotEmpty()
+                }
+                openTab("Retake")
+                ui.onNodeWithText("Turn to your $side").assertExists()
+                openTab("Cancel")
+                ui.onNodeWithText("Head photos · 1/3").assertExists()
+            }
+        }
         openTab("Use front only")
         texture.performScrollTo().performClick().assertIsNotSelected()
         texture.performClick().assertIsSelected()

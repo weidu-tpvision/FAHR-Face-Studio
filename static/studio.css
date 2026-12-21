@@ -114,10 +114,28 @@ progress { height: 9px; cursor: default; margin: 6px 0; accent-color: var(--acce
 #gnm-count[aria-expanded=true]::after { content: '▴' }
 #gnm-sides { border-block: 1px solid var(--line); padding-bottom: 12px }
 #gnm-sides p { margin: 10px 0 2px }
-.gnm-slots, .gnm-slots > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
-.gnm-slots { margin-bottom: 8px; gap: 6px 12px }
+.gnm-slots { margin-bottom: 10px }
+.gnm-slots > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 12px }
+.slot-heading { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px }
+.slot-heading strong { flex: 1 }
 .gnm-slots img { width: 36px; height: 42px; object-fit: cover; border-radius: 6px }
-#gnm .gnm-slots button[aria-label] { font-size: 20px; min-width: 40px }
+#gnm .gnm-slots button { margin: 0; padding: 6px; min-height: 44px }
+#gnm .slot-heading button { background: transparent; border: 0; color: var(--accent) }
+.side-camera { color: inherit; max-height: 92dvh; padding: 20px; overflow: auto }
+.side-camera p { margin: 10px 0 }
+.side-frame, .side-camera img { position: relative; width: min(100%, 48dvh); aspect-ratio: 1; margin: auto;
+  background: #020617; border-radius: 16px; overflow: hidden; display: block; object-fit: contain }
+.side-frame video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1) }
+.side-frame::after { content: ''; position: absolute; inset: 9% 19%; border: 2px solid white;
+  border-radius: 50%; box-shadow: 0 0 0 100vmax #03132555; pointer-events: none }
+.side-frame span, .side-frame output:not(:empty) { position: absolute; top: 50%; transform: translateY(-50%);
+  font-size: 32px; background: #020617b0; color: var(--accent); padding: 0 6px; border-radius: 10px; z-index: 1 }
+.turn-left { left: 3% }
+.turn-right { right: 3% }
+.side-frame output:not(:empty) { left: 50%; transform: translate(-50%, -50%); font-size: 44px; padding: 0 16px; color: white }
+.side-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px }
+.side-actions button { padding-inline: 10px }
+.side-actions button:first-child { margin-right: auto }
 #gnm-attention, #gnm-live { padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px }
 #gnm-live-status { display: block; color: var(--muted) }
 #gnm-sliders span { float: right; color: var(--accent) }

@@ -277,7 +277,7 @@ fun FAHRFaceMobileApp() {
 }
 
 @Composable
-private fun rememberCameraAction(granted: () -> Unit, denied: () -> Unit): () -> Unit {
+internal fun rememberCameraAction(granted: () -> Unit, denied: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) granted() else denied()

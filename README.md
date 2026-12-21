@@ -91,6 +91,13 @@ While the upstream research repository provides batch CLI scripts requiring a le
 
 Start with a front portrait in **Analyze**. Open **3D Studio** and use **Photos · 1** to add either side or both. On Android, open **3D Head** first. For the best match, keep the same expression and lighting across all views.
 
+1. Under **Left view** or **Right view**, select **Choose photo** for an existing picture or **Take photo** for guided capture.
+2. In the mirrored preview, center your face in the oval. Tap **Capture in 3s**, turn 30–45° toward the arrow and hold still. Keep both eyes visible. The guide shows the intended direction and angle. It does not measure your pose.
+3. Review the unmirrored frame and select **Retake**, **Use photo** or **Cancel**. Cancel keeps the previous photo. Repeat for the other side if desired.
+4. On web, select **Build 3D Head** to send the selected images to the server. On Android, tap **Use 2 photos** or **Use 3 photos** to fit offline.
+
+The browser needs HTTPS or localhost for a live preview. If you connect from your phone over local HTTP, **Open camera** requests the phone’s camera app after showing the turn instructions. The phone controls its own preview and shutter. If camera access is unavailable, use **Choose photo**.
+
 | Platform | Where the head is fitted | How to see the solid mesh |
 |---|---|---|
 | Desktop and mobile web | FastAPI server using Google's JAX `FirstOrderFitter` | Uncheck **Photo texture** beside **Wireframe**. |
@@ -130,7 +137,7 @@ on desktop or **Sample** on mobile web, then open **3D Studio**.
 - **Photos · 1** uses the selected portrait as the front view. Optionally add
   either side or both before building. Use one person per side photo, the same
   expression and lighting, and turns of about 30–45°. The app does not check
-  identity. Use the × buttons to remove extra views. Changing the selected
+  identity. Use **Remove** to clear a side view. Changing the selected
   face clears both slots.
 - **Build 3D Head** uses Google's JAX `FirstOrderFitter` with
   `single_image_preset()` for one photo or `same_person_preset()` for two or
@@ -315,7 +322,7 @@ Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model
 
 #### Fit from one to three photos
 
-The portrait selected in **Analyze** is the front view. In **3D Studio → 3D Head**, tap **Photos · 1** to add a left view, a right view or both from the gallery. Tap **Use 2 photos** or **Use 3 photos** to rebuild. Reopen **Photos** to replace or remove views. Removing both restores **Use front only**. Selecting another face or analyzing a new portrait clears the side views.
+The portrait selected in **Analyze** is the front view. In **3D Studio → 3D Head**, tap **Photos · 1** to add a left view, a right view or both. Each slot offers **Take photo** and **Choose photo**. Tap **Use 2 photos** or **Use 3 photos** to rebuild. Reopen **Photos** to replace or remove views. Removing both restores **Use front only**. Selecting another face or analyzing a new portrait clears the side views.
 
 Use the same person in all photos. Keep the lighting and expression consistent and turn about 30–45° to either side. Each side photo must contain one detectable face. The app does not check identity. The offline fitter shares 48 shape coefficients across the photos and estimates separate expressions and camera poses. The front photo supplies the initial expression and the FAHR attention overlay.
 
@@ -414,6 +421,7 @@ Once the server is running, interactive Swagger documentation is available at `h
 │   ├── studio.css           # Responsive desktop viewer and controls
 │   ├── studio.js            # Analysis, visualization and camera controls
 │   ├── gnm.js               # Shared photo slots, Three.js viewer and exports
+│   ├── gnm-camera.js        # Guided side capture, review and native camera fallback
 │   ├── gnm-attention.js     # Front portrait attention projection
 │   ├── gnm-live.js          # Browser camera tracking and expression mapping
 │   ├── face-age.js          # Per-face comparisons and report generation
@@ -428,6 +436,7 @@ Once the server is running, interactive Swagger documentation is available at `h
 │       ├── MainActivity.kt      # Native navigation and analysis state
 │       ├── GnmLandmarks.kt      # Edge XXS landmarks and crop transforms
 │       ├── HeadPhotos.kt        # Optional left and right photo slots
+│       ├── SideCamera.kt        # CameraX side preview, timed capture and review
 │       ├── HeadReconstruction.kt # Offline joint shape and pose fitting
 │       ├── HeadAtlas.kt         # Photo texture blending
 │       ├── HeadAttention.kt     # Projection and occlusion checks

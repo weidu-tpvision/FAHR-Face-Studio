@@ -11,7 +11,7 @@
       }
     });
   }
-  let available = {}, selection, pending = false, viewer;
+  let available = {}, selection, pending = false, viewer, closeCapture;
   const views = document.createElement('div');
   views.id = 'gnm-views';
   views.innerHTML = `
@@ -25,10 +25,12 @@
   const slots = ['left', 'right'].map(side => {
     const slot = document.createElement('div');
     slot.innerHTML = `<input type="file" id="gnm-${side}" accept="image/jpeg,image/png,image/webp" hidden>
-      <button type="button"><img alt="" hidden><span>Add ${side}</span></button>
-      <button type="button" aria-label="Remove ${side} photo" hidden>×</button>`;
+      <div class="slot-heading"><img alt="" hidden><strong>${side === 'left' ? 'Left' : 'Right'} view</strong>
+        <button type="button" aria-label="Remove ${side} photo" hidden>Remove</button></div>
+      <button type="button" aria-label="Take ${side} photo">Take photo</button>
+      <button type="button" aria-label="Choose ${side} photo">Choose photo</button>`;
     views.querySelector('.gnm-slots').append(slot);
-    const input = ui(side), [pick, remove] = slot.querySelectorAll('button');
+    const input = ui(side), [remove, take, pick] = slot.querySelectorAll('button');
     const preview = slot.querySelector('img');
     let file;
     function set(next) {
@@ -38,8 +40,28 @@
       preview.hidden = remove.hidden = !file;
       if (file) preview.src = URL.createObjectURL(file);
       else preview.removeAttribute('src');
-      pick.querySelector('span').textContent = (file ? 'Replace ' : 'Add ') + side;
     }
+    take.onclick = async () => {
+      const target = selection;
+      if (document.getElementById('btn-webcam-toggle').disabled) {
+        ui('message').textContent = 'Finish the camera request first.';
+        return;
+      }
+      try {
+        const {captureSide} = await import('/static/gnm-camera.js');
+        if (selection !== target || pending) return;
+        window.gnmStopLive?.();
+        window.dispatchEvent(new Event('gnm-before-live'));
+        closeCapture?.();
+        closeCapture = captureSide(side, photo => {
+          if (target !== selection) return;
+          set(photo);
+          changedViews();
+        });
+      } catch (error) {
+        ui('message').textContent = 'Camera unavailable. Choose a photo instead.';
+      }
+    };
     pick.onclick = () => input.click();
     input.onchange = () => {
       const next = input.files[0];
@@ -109,6 +131,8 @@
   ui('alpha').oninput = draw;
   window.gnmSelect = (face, idx, image) => {
     if (face && selection?.face === face) return;
+    closeCapture?.();
+    closeCapture = null;
     selection = face ? {face, image} : null;
     slots.forEach(slot => slot.set(null));
     expand(false);

@@ -12,8 +12,70 @@
     });
   }
   let available = {}, selection, pending = false, viewer;
+  const views = document.createElement('div');
+  views.id = 'gnm-views';
+  views.innerHTML = `
+    <button id="gnm-count" aria-expanded="false" aria-controls="gnm-sides">Photos · 1</button>
+    <div id="gnm-sides" hidden>
+      <p>Use the selected face as the front view. Add either side or both, turning 30–45° with the same expression and lighting.</p>
+      <div class="gnm-slots"></div>
+      <small>One person per side photo · Up to 20 MB each. Build sends the photos to this server for fitting.</small>
+    </div>`;
+  ui('message').before(views);
+  const slots = ['left', 'right'].map(side => {
+    const slot = document.createElement('div');
+    slot.innerHTML = `<input type="file" id="gnm-${side}" accept="image/jpeg,image/png,image/webp" hidden>
+      <button type="button"><img alt="" hidden><span>Add ${side}</span></button>
+      <button type="button" aria-label="Remove ${side} photo" hidden>×</button>`;
+    views.querySelector('.gnm-slots').append(slot);
+    const input = ui(side), [pick, remove] = slot.querySelectorAll('button');
+    const preview = slot.querySelector('img');
+    let file;
+    function set(next) {
+      if (file) URL.revokeObjectURL(preview.src);
+      file = next;
+      input.value = '';
+      preview.hidden = remove.hidden = !file;
+      if (file) preview.src = URL.createObjectURL(file);
+      else preview.removeAttribute('src');
+      pick.querySelector('span').textContent = (file ? 'Replace ' : 'Add ') + side;
+    }
+    pick.onclick = () => input.click();
+    input.onchange = () => {
+      const next = input.files[0];
+      if (!next) return;
+      if (next.size > 20*1024*1024) {
+        input.value = '';
+        ui('message').textContent = 'Each photo must be 20 MB or smaller.';
+        return;
+      }
+      set(next);
+      changedViews();
+    };
+    remove.onclick = () => { set(null); changedViews(); };
+    return {set, get file() { return file; }};
+  });
+  const photos = () => slots.map(slot => slot.file).filter(Boolean);
+  function expand(open) {
+    ui('sides').hidden = !open;
+    ui('count').setAttribute('aria-expanded', open);
+  }
+  ui('count').onclick = () => expand(ui('sides').hidden);
+  function changedViews() {
+    viewer?.clear();
+    selection.hasHead = false;
+    ui('head').textContent = 'Build 3D head';
+    ui('head').setAttribute('aria-pressed', false);
+    ui('model').hidden = true;
+    ui('photo').hidden = false;
+    ui('message').textContent = 'Build the head to apply your photo selection.';
+    refresh();
+  }
   function refresh() {
     for (const mode of modes) ui(mode).disabled = pending || !selection || !available[mode];
+    views.hidden = !selection || !available.head;
+    ui('count').textContent = 'Photos · ' + (1 + photos().length);
+    for (const button of views.querySelectorAll('button,input')) button.disabled = pending;
   }
   fetch('/api/gnm/status').then(r => r.json()).then(status => {
     available = status;
@@ -48,6 +110,8 @@
   window.gnmSelect = (face, idx, image) => {
     if (face && selection?.face === face) return;
     selection = face ? {face, image} : null;
+    slots.forEach(slot => slot.set(null));
+    expand(false);
     viewer?.clear();
     if (comparison) {
       comparison.checked = false;
@@ -72,7 +136,9 @@
     }
     ui('photo').hidden = !ui('preview').hidden;
     draw();
-    ui('message').textContent = mode === 'head' ? 'Estimated 3D geometry · single view' : '729 landmarks predicted';
+    const count = 1 + photos().length;
+    ui('message').textContent = mode === 'head'
+      ? `GNM fit · ${count} photo${count > 1 ? 's' : ''} · Attention uses the front view` : '729 landmarks predicted';
   }
 
   async function run(mode) {
@@ -84,7 +150,7 @@
     pending = true;
     refresh();
     ui('message').textContent = mode === 'head'
-      ? 'Building the 3D head on the server… First use may take several minutes.'
+      ? 'Fitting the head and blending textures on the server… This can take several minutes.'
       : 'Predicting 729 landmarks…';
     try {
       if (mode === 'head' && !viewer) {
@@ -95,13 +161,20 @@
       const [x,y,w,h] = target.face.bbox;
       const body = new FormData();
       body.append('file', await (await fetch(target.image.src)).blob(), 'portrait.jpg');
+      if (selection !== target) return;
+      if (mode === 'head') for (const photo of photos()) body.append('sides', photo, 'side');
       const response = await fetch('/api/gnm/' + mode + '?' + new URLSearchParams({x,y,w,h}),
                                    {method:'POST', body});
       const result = await response.json();
       if (selection !== target) return;
       if (!response.ok) throw new Error(result.detail);
       if (mode === 'head') {
-        viewer.show(result);
+        const image = new Image();
+        image.src = result.texture.png;
+        await image.decode();
+        if (selection !== target) return;
+        viewer.show(result, image);
+        expand(false);
         target.hasHead = true;
         ui('model').hidden = false;
       } else {
@@ -131,6 +204,7 @@
     const material = new T.MeshStandardMaterial({color:0xb8cee4, side:T.DoubleSide});
     const baseColor = material.color.clone();
     let mesh;
+    let photoLayer, heatLayer, syncPhoto;
     let live;
     window.gnmStopLive = () => live?.stop();
     window.addEventListener('pagehide', window.gnmStopLive);
@@ -153,6 +227,12 @@
       ui('original').onclick = null;
       ui('export-status').textContent = '';
       if (!mesh) return;
+      for (const layer of mesh.children) {
+        layer.geometry.dispose();
+        layer.material.map?.dispose();
+        layer.material.dispose();
+      }
+      photoLayer = heatLayer = syncPhoto = null;
       scene.remove(mesh);
       mesh.geometry.dispose();
       mesh = null;
@@ -165,7 +245,49 @@
       render();
     }
     ui('reset').onclick = reset;
-    ui('wire').onchange = e => { material.wireframe = e.target.checked; render(); };
+    function appearance() {
+      material.wireframe = ui('wire').checked;
+      ui('texture').disabled = material.wireframe;
+      photoLayer.visible = ui('texture').checked && !material.wireframe;
+      material.color.set(photoLayer.visible ? 0xffffff : baseColor);
+      if (material.vertexColors !== photoLayer.visible) {
+        material.vertexColors = photoLayer.visible;
+        material.needsUpdate = true;
+      }
+      if (heatLayer) heatLayer.material.wireframe = material.wireframe;
+      render();
+    }
+    ui('wire').onchange = ui('texture').onchange = appearance;
+    function setupTexture({indices, uv, skin: rgb}, image, enamel) {
+      // Separate corners preserve Google's UV seams without changing mesh indices
+      // used by animation, FAHR projection and geometry-only exports.
+      const geometry = new T.BufferGeometry();
+      const corners = new T.BufferAttribute(new Float32Array(indices.length*3), 3);
+      const source = mesh.geometry.getAttribute('position');
+      geometry.setAttribute('position', corners);
+      geometry.setAttribute('uv', new T.Uint16BufferAttribute(uv, 2, true));
+      syncPhoto = () => {
+        for (let i=0; i<indices.length; i++) corners.copyAt(i, source, indices[i]);
+        corners.needsUpdate = true;
+      };
+      syncPhoto();
+      const skin = new T.Color().setRGB(...rgb.map(channel => channel/255), T.SRGBColorSpace);
+      const colors = new T.BufferAttribute(new Float32Array(source.count*3), 3);
+      for (let i=0; i<source.count; i++) skin.toArray(colors.array,3*i);
+      const ivory = new T.Color(0xe4dfd4);
+      for (const i of enamel) ivory.toArray(colors.array,3*i);
+      mesh.geometry.setAttribute('color', colors);
+      const map = new T.Texture(image);
+      map.flipY = false;
+      map.colorSpace = T.SRGBColorSpace;
+      map.needsUpdate = true;
+      photoLayer = new T.Mesh(geometry, new T.MeshBasicMaterial({
+        map, transparent:true, depthWrite:false, side:T.DoubleSide
+      }));
+      photoLayer.renderOrder = 1;
+      mesh.add(photoLayer);
+      appearance();
+    }
     const pointers = new Map();
     const distance = () => {
       const [a, b] = pointers.values();
@@ -227,6 +349,7 @@
           for (let i=0; i<base.length; i++) position.array[i] += factor * delta[i];
         }
         position.needsUpdate = true;
+        syncPhoto();
         geometry.computeVertexNormals();
         geometry.computeBoundingSphere();
         ui('export-status').textContent = '';
@@ -314,7 +437,7 @@
       if (!result.camera || !face.image_to_crop || !face.attention_heatmap_b64) return;
       const target = mesh;
       const toggle = ui('heat'), opacity = ui('opacity'), note = ui('heat-note');
-      const description = 'Estimated projection of the original 7×7 attention grid. Gray areas are unprojected. Animation moves the colors with the mesh.';
+      const description = 'Attention from the front photo follows the visible facial surface during animation.';
       ui('attention').hidden = false;
       toggle.checked = toggle.disabled = false;
       opacity.disabled = true;
@@ -322,26 +445,27 @@
       let samples;
       function paint() {
         const enabled = toggle.checked;
-        const geometry = target.geometry;
         opacity.disabled = !enabled;
         ui('percent').textContent = opacity.value + '%';
-        if (enabled) {
-          let colors = geometry.getAttribute('color');
-          if (!colors) {
-            colors = new T.BufferAttribute(new Float32Array(result.vertices.length),3);
-            for (let i=0; i<colors.count; i++) baseColor.toArray(colors.array,i*3);
-            geometry.setAttribute('color', colors);
-          }
-          const mixed = new T.Color();
+        if (enabled && !heatLayer) {
+          const geometry = new T.BufferGeometry();
+          geometry.setIndex(target.geometry.index);
+          geometry.setAttribute('position', target.geometry.getAttribute('position'));
+          const colors = new T.BufferAttribute(new Float32Array(result.vertices.length/3*4),4);
           for (const {index,color} of samples) {
-            mixed.lerpColors(baseColor,color,opacity.valueAsNumber/100).toArray(colors.array,index*3);
+            colors.setXYZW(index,color.r,color.g,color.b,1);
           }
-          colors.needsUpdate = true;
+          geometry.setAttribute('color', colors);
+          heatLayer = new T.Mesh(geometry, new T.MeshBasicMaterial({
+            vertexColors:true, transparent:true, depthWrite:false, side:T.DoubleSide,
+            wireframe:material.wireframe
+          }));
+          heatLayer.renderOrder = 2;
+          target.add(heatLayer);
         }
-        if (material.vertexColors !== enabled) {
-          material.vertexColors = enabled;
-          material.color.set(enabled ? 0xffffff : baseColor);
-          material.needsUpdate = true;
+        if (heatLayer) {
+          heatLayer.visible = enabled;
+          heatLayer.material.opacity = opacity.valueAsNumber/100;
         }
         render();
       }
@@ -404,7 +528,7 @@
     ui('obj').onclick = () => download('obj');
     ui('glb').onclick = () => download('glb');
 
-    function show(result) {
+    function show(result, image) {
       const {vertices, triangles, offsets} = result;
       clear();
       const geometry = new T.BufferGeometry();
@@ -416,6 +540,7 @@
       mesh = new T.Mesh(geometry,material);
       mesh.scale.setScalar(.95/geometry.boundingSphere.radius);
       scene.add(mesh);
+      setupTexture(result.texture, image, result.enamel || []);
       reset();
       setupAttention(result, selection.face);
       if (offsets) setupExpressions(geometry, offsets);

@@ -38,30 +38,40 @@ def viewer(asset: Literal["three.module.min.js", "three.core.min.js",
 
 @router.post("/{mode}")
 def infer(mode: Literal["landmarks", "head"], file: UploadFile,
-          x: int, y: int, w: int, h: int):
+          x: int, y: int, w: int, h: int, sides: list[UploadFile] | None = None):
     if not status()[mode]:
         raise HTTPException(503, "Optional GNM dependencies unavailable. See README.")
     if w <= 0 or h <= 0:
         raise HTTPException(422, "Invalid face dimensions.")
+    if sides and (mode != "head" or len(sides) > 2):
+        raise HTTPException(422, "Only 3D heads accept up to two side photos.")
     if not busy.acquire(blocking=False):
         raise HTTPException(409, "Another GNM job is running. Please retry when it finishes.")
     try:
         with tempfile.TemporaryDirectory() as work:
             source, output = Path(work) / "photo", Path(work) / "result"
-            payload = file.file.read(MAX_UPLOAD_BYTES + 1)
-            if len(payload) > MAX_UPLOAD_BYTES:
-                raise HTTPException(413, "Uploaded image exceeds 20 MB limit.")
-            source.write_bytes(payload)
+            extra = []
+            for i, upload in enumerate([file, *(sides or [])]):
+                path = source if i == 0 else Path(work) / f"side{i}"
+                payload = upload.file.read(MAX_UPLOAD_BYTES + 1)
+                if len(payload) > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, "Each photo must be 20 MB or smaller.")
+                path.write_bytes(payload)
+                if i:
+                    extra.append(str(path))
             env = dict(os.environ, GNM_CACHE_DIR=str(ROOT / ".gnm-cache"))
             job = subprocess.run(
                 [str(PYTHON), str(ROOT / "gnm_worker.py"), mode, str(source),
-                 str(output), json.dumps([x, y, w, h])],
+                 str(output), json.dumps([x, y, w, h]), *extra],
                 env=env, stderr=subprocess.PIPE, timeout=1800,
             )
+            if job.returncode == 2 and output.is_file():
+                raise HTTPException(422, output.read_text())
             if job.returncode:
                 logging.error("GNM failed: %s", job.stderr.decode(errors="replace")[-3000:])
                 raise HTTPException(502, "GNM failed. Check model downloads and server logs.")
-            return Response(output.read_bytes(), media_type="application/json")
+            return Response(output.read_bytes(), media_type="application/json",
+                            headers={"Cache-Control": "no-store"})
     except subprocess.TimeoutExpired:
         raise HTTPException(504, "GNM timed out. Check the model download and retry.")
     finally:

@@ -12,6 +12,38 @@ import gnm_api
 
 
 class OptionalGNM(unittest.TestCase):
+    @patch("gnm_api.status", return_value={"head": True, "landmarks": True})
+    @patch("gnm_api.subprocess.run")
+    def test_side_upload_limits(self, run, status):
+        for mode, count in (("head", 3), ("landmarks", 1)):
+            with self.assertRaises(HTTPException) as error:
+                gnm_api.infer(mode, UploadFile(BytesIO(b"a")), 0, 0, 20, 20,
+                              [UploadFile(BytesIO(b"b")) for _ in range(count)])
+            self.assertEqual(error.exception.status_code, 422)
+        with patch("gnm_api.MAX_UPLOAD_BYTES", 1), self.assertRaises(HTTPException) as error:
+            gnm_api.infer("head", UploadFile(BytesIO(b"a")), 0, 0, 20, 20,
+                          [UploadFile(BytesIO(b"bb"))])
+        self.assertEqual(error.exception.status_code, 413)
+        run.assert_not_called()
+
+    @patch("gnm_api.status", return_value={"head": True})
+    @patch("gnm_api.subprocess.run")
+    def test_side_files_and_rejection_cleanup(self, run, status):
+        def worker(args, **kwargs):
+            self.assertEqual([Path(p).read_bytes() for p in [args[3], *args[6:]]],
+                             [b"front", b"left", b"right"])
+            Path(args[4]).write_text("Photo 2 needs one visible face.")
+            return subprocess.CompletedProcess(args, 2)
+
+        run.side_effect = worker
+        with self.assertRaises(HTTPException) as error:
+            gnm_api.infer("head", UploadFile(BytesIO(b"front")), 0, 0, 20, 20,
+                          [UploadFile(BytesIO(b"left")), UploadFile(BytesIO(b"right"))])
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("Photo 2", error.exception.detail)
+        self.assertFalse(Path(run.call_args.args[0][3]).parent.exists())
+        self.assertFalse(gnm_api.busy.locked())
+
     @patch("gnm_api.status", return_value={"head": True})
     def test_local_viewer_assets(self, status):
         for name in ("OBJExporter.js", "GLTFExporter.js"):

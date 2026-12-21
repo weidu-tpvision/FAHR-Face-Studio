@@ -12,8 +12,8 @@ It provides:
 1. **Multi-face detection and 5-point eye-horizontal alignment** (`face_pipeline.py`).
 2. **Biological age estimation (`FAHR-FaceAge` / `fahr_faceage.pth`)**, **Age Gap ($\Delta\text{Age}$)** calculation, and **12-layer $\times$ 12-head ViT Self-Attention Rollout** explainability (`model_service.py`).
 3. **Foundation Model Masked Autoencoder (`FAHR-Face` / `fahr_face.pth`)** patch masking and pixel reconstruction (`model_service.py`).
-4. **Interactive Single-Page Desktop Web UI** (`static/index.html`) and **Pixel 9 3-Tab Mobile Web UI** (`static/mobile.html`) served by FastAPI (`app.py`).
-5. **Native Android App for Google Pixel 9** (`mobile/` — Kotlin + Jetpack Compose Material 3) with a concise 3-Tab Bottom Navigation (`Scan & Age`, `AI Heatmap`, `MAE Rebuild`).
+4. **Desktop and mobile web** (`static/index.html` and `static/mobile.html`) served by FastAPI, plus **native Android** (`mobile/`, Kotlin and Jetpack Compose). All three expose Analyze, Explain, Reconstruct and 3D Studio.
+5. **GNM 3D Studio** with 729 landmarks, head reconstruction from one to three photos, photo texture, attention overlays, expression controls and geometry export.
 
 ---
 
@@ -54,13 +54,24 @@ It provides:
   - `face_detection_yunet_2023mar.onnx` = `230 KB`
 - On Android (`mobile/app/src/main/java/com/fahrface/mobile/OnDeviceAiEngine.kt`), the `.onnx` assets are stream-copied once to `context.filesDir` so `onnxruntime-android` can memory-map (`mmap`) them directly from flash storage without consuming JVM heap memory.
 - `OnDeviceAiEngine.kt` executes on-device dual detectors: upstream **RetinaFace ResNet50** (default, identical to the Harvard research benchmark) and lightweight **YuNet**, performs eye-horizontal affine alignment via `android.graphics.Matrix`, runs `fahr_faceage_int8.onnx` and `fahr_face_mae_int8.onnx`, and renders the `224×224` Turbo colormap attention heatmap 100% offline on the Pixel 9.
-- `MainActivity.kt` provides interactive `FilterChip` switching between `RetinaFace (Upstream)` and `YuNet (Fast)` right in the `Scan & Age` tab, automatically re-running inference on the active portrait.
+- Changing the detector in **Settings** reruns analysis on the active portrait.
+
+### F. GNM reconstruction and rendering
+
+See the [project structure](README.md#project-structure) for the web and Android source files.
+
+- **Input contract.** The selected face in Analyze supplies the front view. Either side slot can be filled independently. Changing the selected subject clears the side views. Each side photo must show one detectable face. The app does not verify identity. The front portrait supplies the initial expression and the only FAHR attention map.
+- **Web API.** Both layouts use `static/gnm.js`. The client sends `POST /api/gnm/head` with front bounding box query parameters `x,y,w,h`, a multipart `file` and up to two repeated `sides` fields. The limit is 20 MB per file. `/api/gnm/landmarks` accepts only the front image. `gnm_api.py` runs one job at a time in a temporary directory, invokes the isolated worker and returns HTTP 409 when busy.
+- **Web fitting.** `gnm_worker.py` uses YuNet for side views, fits equal-sized letterboxed frames, then maps cameras back into photo coordinates. `gnm_fit.py` initializes from Edge XXS landmarks, ViT Large regression and PnP. Google's `FirstOrderFitter` uses `single_image_preset()` for one view and `same_person_preset()` for two or three. Identity is shared while pose and expression vary by photo.
+- **Android fitting.** `HeadPhotos.kt` retains cropped side photos. `HeadReconstruction.kt` jointly fits 48 shared shape coefficients and separate pose and 36 expression coefficients per view. The phone needs no JAX runtime or web server.
+- **Shared UV layout.** `gnm_uv.py` packs skin and outer-eye tiles with UVs per triangle corner. Web uses `gnm_texture.py` and Android uses `HeadAtlas.kt` to blend visible views into a 1024 × 1024 atlas. After changing the layout, regenerate Android assets with `setup_gnm_android.py` and check the binary reader and Gradle size check.
+- **Viewer behavior.** Photo texture starts enabled. The web checkbox and Android chip switch to solid shading without refitting. Wireframe hides the texture temporarily. Keep the original mesh indices for attention, expression updates and geometry-only OBJ and GLB exports.
 
 ---
 
 ## 3. Development & Common Commands
 
-Always use the local `.venv` environment (never global `pip`):
+Use `.venv` for FastAPI and `.venv-gnm` for the optional GNM worker and Android asset preparation. See [web setup](README.md#optional-web-setup) and [measured CPU timings](README.md#web-fitting-times). Set `FAHR_DISABLE_GNM=1` before starting FastAPI to disable GNM.
 
 ```powershell
 # Run the FastAPI server
@@ -72,6 +83,19 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/status?warmup=true"
 # Quick CLI smoke test on the sample portrait
 .\.venv\Scripts\python.exe -c "from PIL import Image; from face_pipeline import detect_and_align_faces; from model_service import FAHRFaceService; img = Image.open('static/sample_face.jpg'); faces = detect_and_align_faces(img); svc = FAHRFaceService(); print(svc.predict_age_and_explain(faces[0]['aligned_pil'], 42)['predicted_age'])"
 ```
+
+### GNM checks
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_gnm
+.\.venv-gnm\Scripts\python.exe -m unittest test_gnm_texture
+node --test test_gnm_attention.mjs test_gnm_live.mjs test_face_age.mjs
+
+# With Android assets prepared and a device or emulator connected
+.\mobile\gradlew.bat -p mobile connectedDebugAndroidTest
+```
+
+For browser checks, visit `/` and `/mobile`. Build from the front alone, either side plus front, and all three views. Check replacement and removal, rotation, texture toggling, wireframe, attention, expressions and both exports. Synthetic angles test the pipeline. Use matching real portraits to assess texture seams.
 
 ### Updating the UI Screenshot (`docs/ui-screenshot.png`)
 The frontend supports `?autorun=1`, which automatically loads `/static/sample_face.jpg`, sets chronological age to `42`, runs `/api/analyze`, and triggers `/api/mae` with `seed=42`. To regenerate `docs/ui-screenshot.png` after UI changes:

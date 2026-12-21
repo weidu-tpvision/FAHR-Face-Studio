@@ -87,7 +87,30 @@ While the upstream research repository provides batch CLI scripts requiring a le
 
 ---
 
-## Optional desktop face mesh and 3D head
+## 3D Studio on web and Android
+
+Start with a front portrait in **Analyze**. Open **3D Studio** and use **Photos · 1** to add either side or both. On Android, open **3D Head** first. For the best match, keep the same expression and lighting across all views.
+
+| Platform | Where the head is fitted | How to see the solid mesh |
+|---|---|---|
+| Desktop and mobile web | FastAPI server using Google's JAX `FirstOrderFitter` | Uncheck **Photo texture** beside **Wireframe**. |
+| Native Android | Offline on the phone using a compact Kotlin fitter and bundled GNM assets | Tap the **Photo texture** chip below the viewer. |
+
+Photo texture starts enabled. Turning it off keeps the fitted shape, including contributions from side views, and preserves your expression edits. You can switch back without rebuilding. Wireframe temporarily hides the texture. OBJ and GLB exports always omit the texture.
+
+### Web fitting times
+
+These are individual measurements from clicking **Build 3D Head** to seeing the result in Chrome. The server ran on an Intel Core Ultra 7 265H CPU with the models already downloaded.
+
+| Photos | Test input | Elapsed time |
+|---|---|---:|
+| 1 | Sample portrait | 83 s |
+| 2 | Sample portrait repeated to test the second slot | 144 s |
+| 3 | Sample portrait and two rendered side views | 117 s |
+
+Each configuration ran once with different inputs. Allow a few minutes per build. These runs do not establish how speed scales with photo count or how well real side photos will align.
+
+### Optional web setup
 
 Desktop and mobile web can run [Google GNM Prediction](https://github.com/google/GNM/tree/main/gnm/prediction)
 on the selected face. The base desktop app works without GNM. The native Android build also uses this Python environment to prepare its bundled assets.
@@ -99,9 +122,8 @@ uv pip install --python .venv-gnm "google-gnm[predict] @ git+https://github.com/
 npm.cmd install --prefix .gnm-viewer --ignore-scripts --no-audit --no-fund three@0.180.0
 ```
 
-Keep running FastAPI from the original environment. Refresh the desktop page,
-click **Try sample portrait**, then open **3D Studio**. Select a face
-in the sidebar to switch subjects. Each action runs independently.
+Keep running FastAPI from the original environment. Choose **Try sample portrait**
+on desktop or **Sample** on mobile web, then open **3D Studio**.
 
 - **Face Mesh** downloads the 33 MB Edge XXS model on first use. Adjust point
   opacity to compare all 729 predicted positions with the photo.
@@ -343,7 +365,7 @@ This script wraps the PyTorch models with baked-in ImageNet normalization, 12-la
 
 ### 2. Prepare GNM and install the standalone APK
 
-On the build computer, use the two uv commands under [Optional desktop face mesh and 3D head](#optional-desktop-face-mesh-and-3d-head) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates a 11 MB head asset containing the template, packed UV coordinates, triangle indices, landmark correspondences, a facial surface mask, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
+On the build computer, use the two uv commands under [Optional web setup](#optional-web-setup) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates an 11 MB head asset containing the template, packed UV coordinates, triangle indices, landmark correspondences, a facial surface mask, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
 ```powershell
 .\.venv-gnm\Scripts\python.exe setup_gnm_android.py
 cd mobile
@@ -374,6 +396,14 @@ Once the server is running, interactive Swagger documentation is available at `h
 
 ```text
 ├── app.py                   # FastAPI application, CORS & REST API endpoints
+├── gnm_api.py               # Optional GNM endpoints, uploads and worker lifecycle
+├── gnm_worker.py            # Photo preparation, fitted cameras and mesh response
+├── gnm_fit.py               # Google FirstOrderFitter pipeline for one to three photos
+├── gnm_uv.py                # Shared skin and eye UV layout
+├── gnm_texture.py           # Visibility tests and multi-view texture blending
+├── gnm_expressions.py       # Expression targets shared by web and Android
+├── setup_gnm_android.py     # Prepare the offline Android model and head assets
+├── setup_gnm_live.py        # Prepare optional browser camera tracking assets
 ├── face_pipeline.py         # OpenCV YuNet 5-landmark detection & eye-horizontal affine alignment
 ├── model_service.py         # Hugging Face checkpoint loader, transformers 4.x/5.x adapter, ViT Rollout & MAE inference
 ├── export_onnx.py           # Exports & INT8-quantizes FAHR-FaceAge + MAE into mobile/app/src/main/assets/
@@ -383,6 +413,9 @@ Once the server is running, interactive Swagger documentation is available at `h
 │   ├── index.html           # Desktop Studio workspaces
 │   ├── studio.css           # Responsive desktop viewer and controls
 │   ├── studio.js            # Analysis, visualization and camera controls
+│   ├── gnm.js               # Shared photo slots, Three.js viewer and exports
+│   ├── gnm-attention.js     # Front portrait attention projection
+│   ├── gnm-live.js          # Browser camera tracking and expression mapping
 │   ├── face-age.js          # Per-face comparisons and report generation
 │   ├── mobile.html          # Mobile web workspaces using the shared Studio scripts
 │   ├── mobile.css           # Phone layout, touch controls and safe-area spacing
@@ -393,10 +426,18 @@ Once the server is running, interactive Swagger documentation is available at `h
 │   ├── settings.gradle.kts
 │   └── app/src/main/java/com/fahrface/mobile/
 │       ├── MainActivity.kt      # Native navigation and analysis state
+│       ├── GnmLandmarks.kt      # Edge XXS landmarks and crop transforms
+│       ├── HeadPhotos.kt        # Optional left and right photo slots
+│       ├── HeadReconstruction.kt # Offline joint shape and pose fitting
+│       ├── HeadAtlas.kt         # Photo texture blending
+│       ├── HeadAttention.kt     # Projection and occlusion checks
+│       ├── HeadViewer.kt        # OpenGL viewer and expression controls
 │       ├── StudioComponents.kt  # Shared controls, theme and settings
 │       ├── StudioViews.kt       # Analyze, Explain and Reconstruct workspaces
 │       └── OnDeviceAiEngine.kt  # 100% Offline On-Device RetinaFace + YuNet + FAHR-FaceAge + MAE via onnxruntime-android
 └── docs/
+    ├── web-gnm-three-views.png    # Desktop fit with synthetic side views
+    ├── mobile-web-gnm-picker.png  # Mobile web photo slots
     ├── desktop-*.jpg        # Desktop web workspaces
     ├── mobile-web-*.jpg     # Mobile web at 412 × 923 CSS pixels
     ├── mobile-pixel9-ui.png # Native Android Analyze on the Pixel 9 emulator

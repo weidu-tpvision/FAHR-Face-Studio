@@ -15,6 +15,11 @@
   const views = document.createElement('div');
   views.id = 'gnm-views';
   views.innerHTML = `
+    <div class="gnm-quality" role="group" aria-label="Reconstruction quality">
+      <button id="gnm-fast" aria-pressed="true">Fast</button>
+      <button id="gnm-high" aria-pressed="false">High Quality</button>
+    </div>
+    <small id="gnm-quality-note" hidden>ViT Large landmarks · 2K texture · Slower fitting. First use downloads another 1.59 GB to the server.</small>
     <button id="gnm-count" aria-expanded="false" aria-controls="gnm-sides">Photos · 1</button>
     <div id="gnm-sides" hidden>
       <p>Use the selected face as the front view. Add either side or both, turning 30–45° with the same expression and lighting.</p>
@@ -22,6 +27,21 @@
       <small>One person per side photo · Up to 20 MB each. Build sends the photos to this server for fitting.</small>
     </div>`;
   ui('message').before(views);
+  let quality = 'fast';
+  for (const preset of ['fast', 'high']) {
+    ui(preset).onclick = () => {
+      if (quality === preset) return;
+      ui(quality).setAttribute('aria-pressed', false);
+      quality = preset;
+      ui(quality).setAttribute('aria-pressed', true);
+      ui('quality-note').hidden = quality === 'fast';
+      selection.points = null;
+      ui('landmarks').setAttribute('aria-pressed', false);
+      changedViews();
+      draw();
+      ui('message').textContent = 'Select landmarks or build the head with this preset.';
+    };
+  }
   const slots = ['left', 'right'].map(side => {
     const slot = document.createElement('div');
     slot.innerHTML = `<input type="file" id="gnm-${side}" accept="image/jpeg,image/png,image/webp" hidden>
@@ -162,7 +182,7 @@
     draw();
     const count = 1 + photos().length;
     ui('message').textContent = mode === 'head'
-      ? `GNM fit · ${count} photo${count > 1 ? 's' : ''} · Attention uses the front view` : '729 landmarks predicted';
+      ? `${ui(quality).textContent} · ${count} photo${count > 1 ? 's' : ''} · Attention uses the front view` : '729 landmarks predicted';
   }
 
   async function run(mode) {
@@ -187,7 +207,7 @@
       body.append('file', await (await fetch(target.image.src)).blob(), 'portrait.jpg');
       if (selection !== target) return;
       if (mode === 'head') for (const photo of photos()) body.append('sides', photo, 'side');
-      const response = await fetch('/api/gnm/' + mode + '?' + new URLSearchParams({x,y,w,h}),
+      const response = await fetch('/api/gnm/' + mode + '?' + new URLSearchParams({x,y,w,h,quality}),
                                    {method:'POST', body});
       const result = await response.json();
       if (selection !== target) return;
@@ -225,6 +245,9 @@
     const light = new T.DirectionalLight(0xfff4ea, 2.4);
     light.position.set(-2,3,4);
     scene.add(light, new T.HemisphereLight(0xe0f2fe,0x737bbd,1.5));
+    const rim = new T.DirectionalLight(0xc9e6ff, 1.25);
+    rim.position.set(3, 1, -2);
+    scene.add(rim);
     const material = new T.MeshStandardMaterial({color:0xb8cee4, side:T.DoubleSide});
     const baseColor = material.color.clone();
     let mesh;
@@ -288,11 +311,19 @@
       const geometry = new T.BufferGeometry();
       const corners = new T.BufferAttribute(new Float32Array(indices.length*3), 3);
       const source = mesh.geometry.getAttribute('position');
+      const normals = mesh.geometry.getAttribute('normal');
+      const high = quality === 'high';
+      const cornerNormals = high ? new T.BufferAttribute(new Float32Array(indices.length*3),3) : null;
+      if (high) geometry.setAttribute('normal', cornerNormals);
       geometry.setAttribute('position', corners);
       geometry.setAttribute('uv', new T.Uint16BufferAttribute(uv, 2, true));
       syncPhoto = () => {
-        for (let i=0; i<indices.length; i++) corners.copyAt(i, source, indices[i]);
+        for (let i=0; i<indices.length; i++) {
+          corners.copyAt(i, source, indices[i]);
+          if (high) cornerNormals.copyAt(i, normals, indices[i]);
+        }
         corners.needsUpdate = true;
+        if (high) cornerNormals.needsUpdate = true;
       };
       syncPhoto();
       const skin = new T.Color().setRGB(...rgb.map(channel => channel/255), T.SRGBColorSpace);
@@ -305,9 +336,13 @@
       map.flipY = false;
       map.colorSpace = T.SRGBColorSpace;
       map.needsUpdate = true;
-      photoLayer = new T.Mesh(geometry, new T.MeshBasicMaterial({
-        map, transparent:true, depthWrite:false, side:T.DoubleSide
-      }));
+      const options = {map, transparent:true, depthWrite:false, side:T.DoubleSide};
+      // Retain some of the original exposure while letting light follow the rotating mesh.
+      const surface = high ? new T.MeshStandardMaterial({...options,
+        color:new T.Color(.48,.48,.48), roughness:.74,
+        emissive:0xffffff, emissiveIntensity:.52, emissiveMap:map
+      }) : new T.MeshBasicMaterial(options);
+      photoLayer = new T.Mesh(geometry, surface);
       photoLayer.renderOrder = 1;
       mesh.add(photoLayer);
       appearance();
@@ -373,8 +408,8 @@
           for (let i=0; i<base.length; i++) position.array[i] += factor * delta[i];
         }
         position.needsUpdate = true;
-        syncPhoto();
         geometry.computeVertexNormals();
+        syncPhoto();
         geometry.computeBoundingSphere();
         ui('export-status').textContent = '';
         render();
@@ -555,6 +590,9 @@
     function show(result, image) {
       const {vertices, triangles, offsets} = result;
       clear();
+      rim.visible = quality === 'high';
+      material.roughness = rim.visible ? .7 : 1;
+      renderer.setSize(rim.visible ? 1440 : 900, rim.visible ? 1440 : 900, false);
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(vertices,3));
       geometry.setIndex(triangles);

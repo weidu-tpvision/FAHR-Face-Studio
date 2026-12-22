@@ -109,6 +109,10 @@ progress { height: 9px; cursor: default; margin: 6px 0; accent-color: var(--acce
 .mouth { color: #f472b6 }
 #gnm button, #gnm-reset { padding: 7px 10px; margin: 8px 3px 4px 0 }
 #gnm-head { background: var(--accent); color: #09202c }
+.gnm-quality { display: flex; padding: 3px; margin: 8px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg) }
+#gnm .gnm-quality button { flex: 1; background: transparent; color: var(--muted); border: none; margin: 0; padding: 6px }
+#gnm .gnm-quality button[aria-pressed=true] { background: #143144; color: var(--accent) }
+#gnm-quality-note { display: block; margin-bottom: 6px }
 #gnm #gnm-count { margin: 4px 0 8px; min-height: 36px }
 #gnm-count::after { content: '▾' }
 #gnm-count[aria-expanded=true]::after { content: '▴' }

@@ -38,7 +38,8 @@ def viewer(asset: Literal["three.module.min.js", "three.core.min.js",
 
 @router.post("/{mode}")
 def infer(mode: Literal["landmarks", "head"], file: UploadFile,
-          x: int, y: int, w: int, h: int, sides: list[UploadFile] | None = None):
+          x: int, y: int, w: int, h: int, sides: list[UploadFile] | None = None,
+          quality: Literal["fast", "high"] = "fast"):
     if not status()[mode]:
         raise HTTPException(503, "Optional GNM dependencies unavailable. See README.")
     if w <= 0 or h <= 0:
@@ -59,7 +60,7 @@ def infer(mode: Literal["landmarks", "head"], file: UploadFile,
                 path.write_bytes(payload)
                 if i:
                     extra.append(str(path))
-            env = dict(os.environ, GNM_CACHE_DIR=str(ROOT / ".gnm-cache"))
+            env = dict(os.environ, GNM_CACHE_DIR=str(ROOT / ".gnm-cache"), GNM_QUALITY=quality)
             job = subprocess.run(
                 [str(PYTHON), str(ROOT / "gnm_worker.py"), mode, str(source),
                  str(output), json.dumps([x, y, w, h]), *extra],
@@ -69,6 +70,8 @@ def infer(mode: Literal["landmarks", "head"], file: UploadFile,
                 raise HTTPException(422, output.read_text())
             if job.returncode:
                 logging.error("GNM failed: %s", job.stderr.decode(errors="replace")[-3000:])
+                if quality == "high":
+                    raise HTTPException(502, "High Quality failed. Check the ViT Large download and server RAM, or select Fast.")
                 raise HTTPException(502, "GNM failed. Check model downloads and server logs.")
             return Response(output.read_bytes(), media_type="application/json",
                             headers={"Cache-Control": "no-store"})

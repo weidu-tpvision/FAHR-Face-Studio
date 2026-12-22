@@ -40,11 +40,16 @@ def build_head():
         faces = head["triangles"].astype("<u2")
         # Retain leading head, left eye, right eye and lower-face components.
         expression = head["expression_basis"]
-        modes = np.concatenate([head["vertex_identity_basis"][:48], expression[:8],
+        identity = head["vertex_identity_basis"]
+        modes = np.concatenate([identity[:48], expression[:8],
                                 expression[100:108], expression[200:220]])
+        # Append a second block so Fast reads the same contiguous rows as before.
+        extra = np.concatenate([identity[48:96], expression[8:16],
+                                expression[108:116], expression[220:240]])
     assert vertices.shape == (17821, 3) and faces.shape == (35324, 3)
     assert indices.shape == (729,) and max(indices) < len(vertices)
-    assert np.abs(modes).max() < 0.032767
+    assert modes.shape == extra.shape == (84, len(vertices), 3)
+    assert max(np.abs(modes).max(), np.abs(extra).max()) < 0.032767
     coefficients = np.stack([values for _, values in expression_targets()])
     targets = coefficients @ expression.reshape(len(expression), -1)
     assert targets.shape == (6, vertices.size) and np.isfinite(targets).all()
@@ -69,6 +74,7 @@ def build_head():
         out.write(struct.pack("<I", len(textured_faces)))
         textured_faces.tofile(out)
         uv.tofile(out)
+        np.rint(extra.transpose(1, 0, 2) * 1e6).astype("<i2").tofile(out)
     print(f"Built {dest.name} ({dest.stat().st_size:,} bytes)")
 
 

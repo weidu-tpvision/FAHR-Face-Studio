@@ -1,5 +1,6 @@
 """Run one optional GNM job in an isolated interpreter. Release RAM on exit."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -23,13 +24,14 @@ def expression_offsets(head, pose, vertices):
     return offsets
 
 
-def predict(mode, image, bbox, sides=()):
+def predict(mode, image, bbox, sides=(), high=False):
     box = Rectangle(top_left=bbox[:2], size=bbox[2:])
     if mode == "landmarks":
         from gnm.prediction.predictors.landmarks import LandmarkModel
 
-        model = LandmarkModel.from_remote(**HEAD, preset=catalog.LandmarkModelPreset.EDGE_XXS)
-        result = model.predict_from_image(image, roi=model.roi_from_box(box))
+        preset = catalog.LandmarkModelPreset.VIT_LARGE if high else catalog.LandmarkModelPreset.EDGE_XXS
+        model = LandmarkModel.from_remote(**HEAD, preset=preset)
+        result = model.predict_from_image(image, roi=model.roi_from_box(box), refinement_steps=2 if high else 0)
         points = result.image_coordinates[0]
         if points.shape != (729, 2):
             raise ValueError("Unexpected landmark shape")
@@ -53,7 +55,7 @@ def predict(mode, image, bbox, sides=()):
         mapped.append([scale*x+dx, scale*y+dy, scale*w, scale*h])
         transforms.append(transform)
 
-    head, fitted = fit(frames, mapped, HEAD)
+    head, fitted = fit(frames, mapped, HEAD, high=high)
     mask, faces, uv = facial_layout(head)
     meshes, cameras = [], []
     for i, transform in enumerate(transforms):
@@ -72,7 +74,7 @@ def predict(mode, image, bbox, sides=()):
             "enamel": head.vertex_group_indices("teeth", "scleras").tolist(),
             "face_vertices": np.flatnonzero(mask).tolist(), "offsets": offsets,
             "triangles": np.asarray(head.triangles).ravel().tolist(),
-            "texture": bake(photos, meshes, cameras, head.triangles, mask, faces, uv)}
+            "texture": bake(photos, meshes, cameras, head.triangles, mask, faces, uv, high=high)}
 
 
 class PhotoError(ValueError):
@@ -106,7 +108,7 @@ if __name__ == "__main__":
     mode, source, output, box, *extras = sys.argv[1:]
     try:
         photos = [read_photo(path, i) for i, path in enumerate([source, *extras], 1)]
-        data = predict(mode, photos[0], json.loads(box), photos[1:])
+        data = predict(mode, photos[0], json.loads(box), photos[1:], high=os.getenv("GNM_QUALITY") == "high")
     except PhotoError as error:
         Path(output).write_text(str(error))
         sys.exit(2)

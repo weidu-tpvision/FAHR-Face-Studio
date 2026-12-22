@@ -29,10 +29,24 @@ class HeadTextureTests(unittest.TestCase):
                           np.ones(6), faces, uv)
             encoded = base64.b64decode(result["png"].split(",")[1])
             bgra = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_UNCHANGED)
+            self.assertEqual(bgra.shape, (1024, 1024, 4))
             self.assertEqual(bgra[635, 635, 3], 0)
             self.assertEqual(bgra[330, 330, 3], 255)
             expected = np.average([p[0, 0] for p in photos[:n]], axis=0, weights=[2]+[1]*(n-1))
             np.testing.assert_allclose(bgra[330, 330, :3][::-1], expected, atol=1)
+
+    def test_high_matches_side_exposure_on_overlapping_skin(self):
+        vertices = np.tile(np.array([[-.1, -.1, 1], [-.1, .1, 1], [.1, -.1, 1]], np.float32), (24, 1))
+        triangles = np.arange(len(vertices)).reshape(-1, 3)
+        camera = np.array([[50, 0, 32], [0, 50, 32], [0, 0, 1]])
+        photos = [np.full((64, 64, 3), c, np.uint8) for c in ((120, 140, 160), (110, 150, 145))]
+        uv = np.array([[[.3, .3], [.3, .4], [.4, .3]]])
+        result = bake(photos, [vertices]*2, [camera]*2, triangles, np.ones(len(vertices)),
+                      triangles[:1], uv, high=True)
+        encoded = base64.b64decode(result["png"].split(",")[1])
+        bgra = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(bgra.shape, (2048, 2048, 4))
+        np.testing.assert_allclose(bgra[660, 660], [160, 140, 120, 255], atol=1)
 
 
 if __name__ == "__main__":

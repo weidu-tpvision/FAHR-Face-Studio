@@ -13,6 +13,11 @@ import kotlin.math.*
 // Binary asset order matches expression_targets() in gnm_expressions.py.
 internal val expressionNames = listOf("Smile", "Surprise", "Pucker", "Frown", "Left wink", "Right wink")
 
+internal enum class HeadQuality(val label: String, val blocks: Int, val textureSize: Int) {
+    FAST("Fast", 1, 1024),
+    HIGH("High Quality", 2, 2048)
+}
+
 internal data class FittedHead(
     val vertices: FloatArray,
     val triangles: ShortArray,
@@ -21,6 +26,7 @@ internal data class FittedHead(
     val landmarkIds: IntArray,
     val projections: List<HeadProjection>,
     val atlas: HeadAtlas,
+    val quality: HeadQuality,
     private val photographedExpression: FloatArray,
     private val offsets: Array<FloatArray>
 ) {
@@ -54,16 +60,16 @@ internal data class FittedHead(
  * Pose is a nuisance parameter. The viewer receives the fitted head in canonical space.
  */
 internal object HeadReconstruction {
-    private const val MODES = 84
+    private const val BLOCK_MODES = 84
     private const val POSE = 6
     private const val VERTICES = 17821
     private const val FOCAL = 896.0 // estimated focal length in 448px crop coordinates
 
-    private const val IDENTITY = 48
+    private const val BLOCK_IDENTITY = 48
 
-    private class View(val points: FloatArray) {
+    private class View(val points: FloatArray, modes: Int) {
         val rotation = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-        val coeff = DoubleArray(MODES)
+        val coeff = DoubleArray(modes)
         var tx = 0.0
         var ty = 0.0
         var distance = 0.55
@@ -73,10 +79,13 @@ internal object HeadReconstruction {
 
     suspend fun fit(context: Context, points: FloatArray) = fitViews(context, listOf(points))
 
-    suspend fun fitViews(context: Context, observations: List<FloatArray>): FittedHead = withContext(Dispatchers.Default) {
+    suspend fun fitViews(context: Context, observations: List<FloatArray>,
+                         quality: HeadQuality = HeadQuality.FAST): FittedHead = withContext(Dispatchers.Default) {
         require(observations.size in 1..3)
         require(observations.all { it.size == GnmLandmarks.COUNT * 2 && it.all(Float::isFinite) })
-        val views = observations.map(::View)
+        val modes = BLOCK_MODES * quality.blocks
+        val identities = BLOCK_IDENTITY * quality.blocks
+        val views = observations.map { View(it, modes) }
         val data = context.assets.openFd("gnm_head_v4.bin").use { asset ->
             FileInputStream(asset.fileDescriptor).channel.use {
                 it.map(FileChannel.MapMode.READ_ONLY, asset.startOffset, asset.declaredLength)
@@ -84,22 +93,43 @@ internal object HeadReconstruction {
             }
         }
         check(data.int == 0x344d4e47 && data.int == VERTICES && data.int == 35324 &&
-            data.int == GnmLandmarks.COUNT && data.int == MODES)
+            data.int == GnmLandmarks.COUNT && data.int == BLOCK_MODES)
         val ids = IntArray(GnmLandmarks.COUNT) { data.short.toInt() }
         val triangles = ShortArray(35324 * 3) { data.short }
         val template = FloatArray(VERTICES * 3) { data.float }
         val basis = data.asShortBuffer()
+        val basisBytes = template.size * BLOCK_MODES * 2
+        val extension = data.duplicate().order(ByteOrder.LITTLE_ENDIAN).apply {
+            position(limit() - basisBytes)
+        }.asShortBuffer()
+        // The solver expects all shared identity columns before the per-view expressions.
+        val block = ShortArray(modes * 3)
+        fun loadRow(vertex: Int) {
+            basis.position(vertex * BLOCK_MODES * 3)
+            if (quality == HeadQuality.FAST) {
+                basis.get(block)
+                return
+            }
+            extension.position(vertex * BLOCK_MODES * 3)
+            val idSize = BLOCK_IDENTITY * 3
+            val expSize = (BLOCK_MODES - BLOCK_IDENTITY) * 3
+            basis.get(block, 0, idSize)
+            extension.get(block, idSize, idSize)
+            basis.get(block, 2*idSize, expSize)
+            extension.get(block, 2*idSize + expSize, expSize)
+        }
         // Cache only landmark rows during optimization. The full basis stays memory mapped.
         val rows = Array(ids.size) { i ->
-            DoubleArray(MODES * 3) { j -> basis[ids[i] * MODES * 3 + j] * 1e-6 }
+            loadRow(ids[i])
+            DoubleArray(modes * 3) { j -> block[j] * 1e-6 }
         }
         // First estimate rigid pose. Then jointly refine shape, expression and pose.
         for (iteration in 0..9) {
             ensureActive()
-            val n = if (iteration < 4) POSE else POSE + MODES
+            val n = if (iteration < 4) POSE else POSE + modes
             // Accumulate local normal equations into one system. Only the identity
             // columns are shared. Each photo has its own pose and expression.
-            val shared = if (n == POSE) 0 else IDENTITY
+            val shared = if (n == POSE) 0 else identities
             val total = shared + views.size * (n - shared)
             val system = Array(total) { DoubleArray(total) }
             val gradient = DoubleArray(total)
@@ -206,27 +236,27 @@ internal object HeadReconstruction {
         views.forEachIndexed { i, view ->
             check(view.error < 25.0) { "Poor fit for photo ${i+1}. Try a clearer view with a smaller turn." }
         }
-        data.position(data.position() + template.size * MODES * 2)
+        data.position(data.position() + basisBytes)
         val mask = ByteArray(VERTICES)
         val targets = data.asFloatBuffer()
         data.position(data.position() + template.size * expressionNames.size * 4)
         data.get(mask)
         val count = data.int
-        check(count in 1..triangles.size/3 && data.remaining() == count * 30)
-        val atlas = HeadAtlas(ShortArray(count * 3) { data.short }, FloatArray(count * 6) { data.float })
+        check(count in 1..triangles.size/3 && data.remaining() == count * 30 + basisBytes)
+        val atlas = HeadAtlas(ShortArray(count * 3) { data.short }, FloatArray(count * 6) { data.float },
+            quality.textureSize)
         val offsets = Array(expressionNames.size) { FloatArray(template.size).also { targets.get(it) } }
         val photographed = FloatArray(template.size)
         val shapes = views.map { template.copyOf() }
-        val block = ShortArray(MODES * 3)
         for (i in 0 until VERTICES) {
             if (i % 512 == 0) ensureActive()
-            basis.get(block)
+            loadRow(i)
             for (axis in 0..2) {
                 var identity = 0.0
-                for (j in 0 until IDENTITY) identity += views.first().coeff[j]*block[3*j+axis]
+                for (j in 0 until identities) identity += views.first().coeff[j]*block[3*j+axis]
                 for (v in views.indices) {
                     var expression = 0.0
-                    for (j in IDENTITY until MODES) expression += views[v].coeff[j]*block[3*j+axis]
+                    for (j in identities until modes) expression += views[v].coeff[j]*block[3*j+axis]
                     val at = 3*i+axis
                     shapes[v][at] += ((identity+expression)*1e-6).toFloat()
                     if (v == 0) {
@@ -256,7 +286,7 @@ internal object HeadReconstruction {
             HeadProjection(xy, depths, mask, facing)
         } }
         FittedHead(shapes.first(), triangles, views.first().error, views.first().rigidError, ids,
-            projections, atlas, photographed, offsets)
+            projections, atlas, quality, photographed, offsets)
     }
 
     // In-place Cholesky solve using the lower triangle of the regularized normal matrix.

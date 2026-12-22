@@ -105,7 +105,18 @@ The browser needs HTTPS or localhost for a live preview. If you connect from you
 
 Photo texture starts enabled. Turning it off keeps the fitted shape, including contributions from side views, and preserves your expression edits. You can switch back without rebuilding. Wireframe temporarily hides the texture. OBJ and GLB exports always omit the texture.
 
-### Web fitting times
+### Reconstruction quality
+
+**Fast** is the default for one, two or three photos. Switching presets keeps the photos. On desktop and mobile web, choose a preset and select **Build 3D Head** again. On Android, open **3D Head** and tap the preset to refit automatically.
+
+| Preset | Desktop and mobile web | Android | Photo texture |
+|---|---|---|---|
+| Fast | Edge XXS landmarks (33 MB) | 48 shape and 36 expression coefficients | 1024 × 1024 |
+| High Quality | ViT Large landmarks with two crop refinements (1.59 GB server download on first use) | 96 shape and 72 expression coefficients | 2048 × 2048 |
+
+High Quality takes more time and memory. It adjusts side photo colors using overlapping skin, softens texture edges and adds lighting that follows the surface as you rotate the head. Detail still depends on the source photos. Android keeps Edge XXS for both presets and works offline. Live landmark tracking is unchanged.
+
+### Fast web fitting times
 
 These are individual measurements from clicking **Build 3D Head** to seeing the result in Chrome. The server ran on an Intel Core Ultra 7 265H CPU with the models already downloaded.
 
@@ -132,7 +143,7 @@ npm.cmd install --prefix .gnm-viewer --ignore-scripts --no-audit --no-fund three
 Keep running FastAPI from the original environment. Choose **Try sample portrait**
 on desktop or **Sample** on mobile web, then open **3D Studio**.
 
-- **Face Mesh** downloads the 33 MB Edge XXS model on first use. Adjust point
+- **Face Mesh** uses the selected landmark model. Adjust point
   opacity to compare all 729 predicted positions with the photo.
 - **Photos · 1** uses the selected portrait as the front view. Optionally add
   either side or both before building. Use one person per side photo, the same
@@ -142,7 +153,7 @@ on desktop or **Sample** on mobile web, then open **3D Studio**.
 - **Build 3D Head** uses Google's JAX `FirstOrderFitter` with
   `single_image_preset()` for one photo or `same_person_preset()` for two or
   three. The latter fits one identity with separate poses and expressions.
-  Initialization uses Edge XXS landmarks, the 1.9 GB ViT Large regressor,
+  Initialization uses the selected landmarks, the 1.9 GB ViT Large regressor,
   GNM Head v4 and PnP alignment. Allow several GB of server RAM and disk
   space. Fitting can take several minutes per request.
 - **Photo texture** blends visible skin and eye regions in Google's UV layout.
@@ -318,15 +329,15 @@ Tap **Sample** or analyze a portrait, then open **3D Studio**. Choose a face in 
 
 Select **3D Studio → 3D Head** after analyzing a photo. Drag to rotate, pinch to zoom, or switch to wireframe to inspect the triangles. **Reset view** restores the front view. **729 points** returns to the source portrait. The camera button follows the selected mode.
 
-Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts 48 head shape and 36 facial expression coefficients to reduce landmark projection error. It returns a mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
+Android fits a compact [GNM Head v4](https://huggingface.co/google/gnm-v4) model to the 729 Edge XXS landmarks. The fitter estimates camera pose and adjusts the selected preset’s shape and expression coefficients to reduce landmark projection error. It returns a mesh in a standard front-facing pose with 17,821 vertices and 35,324 triangles. The model uses a fixed focal length estimate. Large head turns or occlusion can affect the fit. Depth, the back of the head and other unseen features are approximate. The desktop 1.87 GB mesh regressor is not required on Android.
 
 #### Fit from one to three photos
 
 The portrait selected in **Analyze** is the front view. In **3D Studio → 3D Head**, tap **Photos · 1** to add a left view, a right view or both. Each slot offers **Take photo** and **Choose photo**. Tap **Use 2 photos** or **Use 3 photos** to rebuild. Reopen **Photos** to replace or remove views. Removing both restores **Use front only**. Selecting another face or analyzing a new portrait clears the side views.
 
-Use the same person in all photos. Keep the lighting and expression consistent and turn about 30–45° to either side. Each side photo must contain one detectable face. The app does not check identity. The offline fitter shares 48 shape coefficients across the photos and estimates separate expressions and camera poses. The front photo supplies the initial expression and the FAHR attention overlay.
+Use the same person in all photos. Keep the lighting and expression consistent and turn about 30–45° to either side. Each side photo must contain one detectable face. The app does not check identity. The offline fitter shares the shape coefficients across the photos and estimates separate expressions and camera poses. The front photo supplies the initial expression and the FAHR attention overlay.
 
-**Photo texture** starts enabled. Android uses Google’s GNM triangle UVs to blend visible facial skin and outer eyes into one 1024 × 1024 texture. It favors the most direct view of each surface, with extra weight on the front portrait. The texture follows expression changes and stays in memory. Tap the chip to compare with the solid mesh. Wireframe hides the texture temporarily. Unseen areas retain solid shading. Glasses, hair, lighting changes and differences in expression can produce visible seams or doubled details.
+**Photo texture** starts enabled. Android uses Google’s GNM triangle UVs to blend visible facial skin and outer eyes into one texture at the selected resolution. It favors the most direct view of each surface, with extra weight on the front portrait. The texture follows expression changes and stays in memory. Tap the chip to compare with the solid mesh. Wireframe hides the texture temporarily. Unseen areas retain solid shading. Glasses, hair, lighting changes and differences in expression can produce visible seams or doubled details.
 
 <img src="docs/pixel9-texture.png" alt="Photo texture on the sample portrait" width="300" />
 <img src="docs/pixel9-texture-profile.png" alt="Profile view showing the transition to shaded skin" width="300" />
@@ -372,7 +383,7 @@ This script wraps the PyTorch models with baked-in ImageNet normalization, 12-la
 
 ### 2. Prepare GNM and install the standalone APK
 
-On the build computer, use the two uv commands under [Optional web setup](#optional-web-setup) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. It creates an 11 MB head asset containing the template, packed UV coordinates, triangle indices, landmark correspondences, a facial surface mask, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
+On the build computer, use the two uv commands under [Optional web setup](#optional-web-setup) to create the GNM environment. Skip npm for Android. Then run the setup script. It verifies SHA-256 digests for the 33 MB Edge XXS asset, its landmark metadata and the GNM Head v4 archive. It reuses the local desktop cache when available or downloads missing assets from Google’s model repositories. Rerun the script after upgrading from the 11 MB asset. It creates a 20 MB head asset containing the template, packed UV coordinates, triangle indices, landmark correspondences, a facial surface mask, selected deformation components quantized to signed micrometres and six expression targets generated from the same GNM semantic sampler as desktop. Generated assets are excluded from Git. The phone needs no model downloads or Python environment.
 ```powershell
 .\.venv-gnm\Scripts\python.exe setup_gnm_android.py
 cd mobile

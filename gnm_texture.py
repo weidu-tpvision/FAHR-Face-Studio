@@ -7,20 +7,20 @@ import numpy as np
 SIZE = 1024
 
 
-def raster(triangles):
+def raster(triangles, size=SIZE):
     """Yield covered pixel indices, triangle ids and barycentrics in bounded batches."""
     for start in range(0, len(triangles), 512):
         tri = triangles[start:start+512]
         lo = np.maximum(0, np.ceil(tri.min(1))).astype(int)
-        hi = np.minimum(SIZE-1, np.floor(tri.max(1))).astype(int)
+        hi = np.minimum(size-1, np.floor(tri.max(1))).astype(int)
         widths, heights = np.maximum(hi-lo+1, 0).T
         areas = widths * heights
         if not areas.sum():
             continue
-        if areas.sum() > 2_000_000:
+        if areas.sum() > 2_000_000 and len(tri) > 1:
             # Very large projected faces should not create a giant temporary array.
             for j in np.flatnonzero(areas):
-                for pixels, ids, bary in raster(tri[j:j+1]):
+                for pixels, ids, bary in raster(tri[j:j+1], size):
                     yield pixels, ids + start + j, bary
             continue
         ids = np.repeat(np.arange(len(tri)), areas)
@@ -37,7 +37,7 @@ def raster(triangles):
             wc = (v*dx[ids]-u*dy[ids])/det[ids]
             bary = np.column_stack((1-wb-wc, wb, wc))
         keep = (bary >= -1e-6).all(1) & (np.abs(det[ids]) > 1e-8)
-        yield y[keep]*SIZE+x[keep], ids[keep]+start, bary[keep].astype(np.float32)
+        yield y[keep]*size+x[keep], ids[keep]+start, bary[keep].astype(np.float32)
 
 
 def visibility(vertices, triangles, camera, scale):
@@ -54,16 +54,18 @@ def visibility(vertices, triangles, camera, scale):
     return depth, homogeneous
 
 
-def bake(photos, meshes, cameras, triangles, mask, faces, uv):
+def bake(photos, meshes, cameras, triangles, mask, faces, uv, high=False):
+    size = 2048 if high else SIZE
     triangles = np.asarray(triangles)
     feather = mask.astype(np.float32)
-    for _ in range(2):
-        edge = feather[faces].min(1) + 1/3
+    rings = 4 if high else 2
+    for _ in range(rings):
+        edge = feather[faces].min(1) + 1/(rings+1)
         np.minimum.at(feather, faces, edge[:, None])
-    total = np.zeros((SIZE*SIZE, 3), np.float32)
-    mass = np.zeros(SIZE*SIZE, np.float32)
+    total = np.zeros((size*size, 3), np.float32)
+    mass = np.zeros(size*size, np.float32)
     coverage = np.zeros_like(mass)
-    samples = list(raster(uv*SIZE-.5))
+    samples = list(raster(uv*size-.5, size))
     for index, (photo, vertices, camera) in enumerate(zip(photos, meshes, cameras)):
         if not np.isfinite(vertices).all() or np.any(vertices[:, 2] <= 0):
             raise ValueError("Invalid fitted geometry")
@@ -75,6 +77,24 @@ def bake(photos, meshes, cameras, triangles, mask, faces, uv):
         np.add.at(normals, triangles, np.cross(b-a, c-a)[:, None, :])
         normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
         facing = -np.sum(normals*vertices, axis=1)/np.linalg.norm(vertices, axis=1)
+        if high and len(photos) > 1:
+            # Match exposure only where both views see the same well-lit surface.
+            xy = projected[:, :2] / projected[:, 2:]
+            points = np.rint(xy).astype(int)
+            inside = ((points >= 0) & (points < [width, height])).all(1)
+            sx, sy = np.clip(np.rint((xy-camera[:2, 2])*scale+SIZE/2), 0, SIZE-1).astype(int).T
+            valid = inside & (feather > .9) & (facing > .55) & (depth[sy, sx]*(vertices[:, 2]-.002) <= 1)
+            colors = np.zeros_like(vertices, dtype=np.float32)
+            colors[valid] = photo[points[valid, 1], points[valid, 0]]
+            valid &= (colors.min(1) > 20) & (colors.max(1) < 245)
+            if index == 0:
+                reference, front = colors, valid
+            else:
+                overlap = valid & front
+                if overlap.sum() >= 64:
+                    gain = np.median(reference[overlap] / colors[overlap], axis=0).clip(.85, 1.15)
+                    lut = np.clip(np.arange(256)[:, None] * gain, 0, 255).astype(np.uint8)
+                    photo = cv2.LUT(photo, lut[:, None, :])
         for pixels, ids, bary in samples:
             corners = faces[ids]
             xyz = np.einsum("ni,nij->nj", bary, projected[corners])
@@ -95,11 +115,11 @@ def bake(photos, meshes, cameras, triangles, mask, faces, uv):
             mass[pixels] += weight
             coverage[pixels] = np.maximum(coverage[pixels], alpha)
     rgb = np.clip(total / np.maximum(mass[:, None], 1e-10), 0, 255).astype(np.uint8)
-    skin = rgb[(coverage > .9) & (np.arange(len(mass)) % SIZE > SIZE*.21)]
+    skin = rgb[(coverage > .9) & (np.arange(len(mass)) % size > size*.21)]
     if not len(skin):
         raise ValueError("No visible skin in fitted views")
     rgba = np.column_stack((rgb, np.clip(coverage*255, 0, 255))).astype(np.uint8)
-    ok, encoded = cv2.imencode(".png", rgba.reshape(SIZE, SIZE, 4)[:, :, [2, 1, 0, 3]])
+    ok, encoded = cv2.imencode(".png", rgba.reshape(size, size, 4)[:, :, [2, 1, 0, 3]])
     if not ok:
         raise ValueError("Texture encoding failed")
     return {"png": "data:image/png;base64," + base64.b64encode(encoded).decode("ascii"),

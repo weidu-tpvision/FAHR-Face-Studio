@@ -39,6 +39,13 @@ class GnmLandmarksTest {
         assertEquals(2, two.projections.size)
         val three = HeadReconstruction.fitViews(context, photos.map { it.points })
         assertEquals(3, three.projections.size)
+        assertEquals(HeadQuality.FAST, three.quality)
+        val high = HeadReconstruction.fitViews(context, photos.map { it.points }, HeadQuality.HIGH)
+        assertEquals(HeadQuality.HIGH, high.quality)
+        assertEquals(3, high.projections.size)
+        assertTrue(high.vertices.all { it.isFinite() })
+        assertFalse(high.vertices.contentEquals(three.vertices))
+        assertEquals(2048, checkNotNull(high.atlas.bake(high, photos)).bitmap.width)
         assertFalse(two.vertices.contentEquals(three.vertices))
         for ((i, camera) in three.projections.withIndex()) {
             val expected = photos[i].points

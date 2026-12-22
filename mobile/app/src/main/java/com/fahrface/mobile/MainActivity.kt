@@ -308,8 +308,9 @@ private fun FaceMeshTab(
     var animating by remember(mesh, face) { mutableStateOf(false) }
     var showHead by remember(mesh) { mutableStateOf(false) }
     var photosOpen by remember(mesh) { mutableStateOf(false) }
-    var head by remember(mesh, sides) { mutableStateOf<FittedHead?>(null) }
-    var fitError by remember(mesh, sides) { mutableStateOf<String?>(null) }
+    var quality by remember { mutableStateOf(HeadQuality.FAST) }
+    var head by remember(mesh, sides, quality) { mutableStateOf<FittedHead?>(null) }
+    var fitError by remember(mesh, sides, quality) { mutableStateOf<String?>(null) }
     var denied by remember { mutableStateOf(false) }
     val startCamera = rememberCameraAction(
         granted = { denied = false; if (showHead) animating = true else live = true },
@@ -386,6 +387,14 @@ private fun FaceMeshTab(
         }
     }
     if (showHead) {
+        if (!animating) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (preset in HeadQuality.entries) {
+                    FilterChip(modifier = Modifier.weight(1f), selected = quality == preset,
+                        onClick = { quality = preset }, label = { Text(preset.label) })
+                }
+            }
+        }
         if (photosOpen) HeadPhotos(mesh.crop, sides, { photosOpen = false }) {
             setSides(it)
             photosOpen = false
@@ -410,10 +419,10 @@ private fun FaceMeshTab(
             }
             HeadViewer(fitted, animating, samples, texture, expanded) { animating = false }
         } else {
-            LaunchedEffect(photos) {
+            LaunchedEffect(photos, quality) {
                 fitError = null
                 try {
-                    head = HeadReconstruction.fitViews(context, photos.map { it.points })
+                    head = HeadReconstruction.fitViews(context, photos.map { it.points }, quality)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

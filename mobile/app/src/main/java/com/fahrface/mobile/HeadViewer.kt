@@ -185,6 +185,10 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
     private var uploadedPhoto: Bitmap? = null
     private val textureId = IntArray(1)
     private val corners = direct(head.atlas.indices.size * 12).asFloatBuffer()
+    private val cornerNormals = if (head.quality == HeadQuality.HIGH)
+        direct(head.atlas.indices.size * 12).asFloatBuffer() else null
+    private val photoAmbient = floatArrayOf(1.7f, 1.65f, 1.55f, 1f)
+    private val photoDiffuse = floatArrayOf(.42f, .42f, .42f, 1f)
     private val uv = direct(head.atlas.uv.size * 4).asFloatBuffer().apply {
         put(head.atlas.uv).rewind()
     }
@@ -219,13 +223,17 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         if (rendered === current) return
         val p = (if (frame == null) head else neutral).blend(current)
         positions.put(p).rewind()
+        val n = vertexNormals(p, head.triangles)
         corners.clear()
+        cornerNormals?.clear()
         for (index in head.atlas.indices) {
             val i = index * 3
             corners.put(p[i]).put(p[i+1]).put(p[i+2])
+            cornerNormals?.put(n[i])?.put(n[i+1])?.put(n[i+2])
         }
         corners.rewind()
-        normals.put(vertexNormals(p, head.triangles)).rewind()
+        cornerNormals?.rewind()
+        normals.put(n).rewind()
         rendered = current
     }
 
@@ -239,11 +247,18 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
             glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MAG_FILTER, GL10.GL_LINEAR.toFloat())
             uploadedPhoto = bitmap
         }
-        glDisable(GL10.GL_LIGHTING)
-        glColor4f(1f, 1f, 1f, 1f)
+        if (cornerNormals == null) {
+            glDisable(GL10.GL_LIGHTING)
+            glColor4f(1f, 1f, 1f, 1f)
+            glDisableClientState(GL10.GL_NORMAL_ARRAY)
+        } else {
+            // The portrait already contains shadows. Keep the extra directional shading subtle.
+            glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT, photoAmbient, 0)
+            glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_DIFFUSE, photoDiffuse, 0)
+            glNormalPointer(GL10.GL_FLOAT, 0, cornerNormals)
+        }
         glEnableClientState(GL10.GL_TEXTURE_COORD_ARRAY)
         glTexCoordPointer(2, GL10.GL_FLOAT, 0, uv)
-        glDisableClientState(GL10.GL_NORMAL_ARRAY)
         glVertexPointer(3, GL10.GL_FLOAT, 0, corners)
         glDepthFunc(GL10.GL_EQUAL)
         glEnable(GL10.GL_BLEND)
@@ -252,6 +267,7 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         glDisable(GL10.GL_BLEND)
         glDepthFunc(GL10.GL_LESS)
         glVertexPointer(3, GL10.GL_FLOAT, 0, positions)
+        glNormalPointer(GL10.GL_FLOAT, 0, normals)
         glEnableClientState(GL10.GL_NORMAL_ARRAY)
         glDisableClientState(GL10.GL_TEXTURE_COORD_ARRAY)
         glDisable(GL10.GL_TEXTURE_2D)
@@ -295,6 +311,11 @@ private class HeadRenderer(private val head: FittedHead, private val neutral: Fi
         glLightfv(GL10.GL_LIGHT0, GL10.GL_POSITION, floatArrayOf(-0.45f,0.65f,1f,0f),0)
         glLightfv(GL10.GL_LIGHT0, GL10.GL_AMBIENT, floatArrayOf(.20f,.23f,.27f,1f),0)
         glLightfv(GL10.GL_LIGHT0, GL10.GL_DIFFUSE, floatArrayOf(.78f,.78f,.78f,1f),0)
+        if (cornerNormals != null) {
+            glEnable(GL10.GL_LIGHT1)
+            glLightfv(GL10.GL_LIGHT1, GL10.GL_POSITION, floatArrayOf(.8f,.3f,-.5f,0f),0)
+            glLightfv(GL10.GL_LIGHT1, GL10.GL_DIFFUSE, floatArrayOf(.22f,.26f,.32f,1f),0)
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10, width: Int, height: Int) {

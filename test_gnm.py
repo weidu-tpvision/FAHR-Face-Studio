@@ -30,6 +30,7 @@ class OptionalGNM(unittest.TestCase):
     @patch("gnm_api.subprocess.run")
     def test_side_files_and_rejection_cleanup(self, run, status):
         def worker(args, **kwargs):
+            self.assertEqual(kwargs["env"]["GNM_QUALITY"], "high")
             self.assertEqual([Path(p).read_bytes() for p in [args[3], *args[6:]]],
                              [b"front", b"left", b"right"])
             Path(args[4]).write_text("Photo 2 needs one visible face.")
@@ -38,7 +39,7 @@ class OptionalGNM(unittest.TestCase):
         run.side_effect = worker
         with self.assertRaises(HTTPException) as error:
             gnm_api.infer("head", UploadFile(BytesIO(b"front")), 0, 0, 20, 20,
-                          [UploadFile(BytesIO(b"left")), UploadFile(BytesIO(b"right"))])
+                          [UploadFile(BytesIO(b"left")), UploadFile(BytesIO(b"right"))], quality="high")
         self.assertEqual(error.exception.status_code, 422)
         self.assertIn("Photo 2", error.exception.detail)
         self.assertFalse(Path(run.call_args.args[0][3]).parent.exists())
@@ -77,6 +78,7 @@ class OptionalGNM(unittest.TestCase):
     def test_cleanup_and_retry(self, run, status):
         def worker(args, **kwargs):
             self.assertEqual(args[2], "landmarks")
+            self.assertEqual(kwargs["env"]["GNM_QUALITY"], "fast")
             self.assertEqual(Path(args[3]).read_bytes(), b"portrait")
             self.assertEqual(json.loads(args[5]), [10, 20, 30, 40])
             Path(args[4]).write_bytes(b'{"points":[]}')
